@@ -208,15 +208,15 @@ class QConv2DBatchnorm(QConv2D):
 
         _ = self.batchnorm(conv_outputs, training=training)
 
-        gamma_keep = Kops.where(bn_training, self.batchnorm.gamma, gamma_prev)
-        beta_keep = Kops.where(bn_training, self.batchnorm.beta, beta_prev)
-        mm_keep = Kops.where(bn_training, self.batchnorm.moving_mean, mm_prev)
-        mv_keep = Kops.where(bn_training, self.batchnorm.moving_variance, mv_prev)
+        gamma = Kops.where(bn_training, self.batchnorm.gamma, gamma_prev)
+        beta = Kops.where(bn_training, self.batchnorm.beta, beta_prev)
+        moving_mean = Kops.where(bn_training, self.batchnorm.moving_mean, mm_prev)
+        moving_variance = Kops.where(bn_training, self.batchnorm.moving_variance, mv_prev)
 
-        self.batchnorm.gamma.assign(gamma_keep)
-        self.batchnorm.beta.assign(beta_keep)
-        self.batchnorm.moving_mean.assign(mm_keep)
-        self.batchnorm.moving_variance.assign(mv_keep)
+        self.batchnorm.gamma.assign(gamma)
+        self.batchnorm.beta.assign(beta)
+        self.batchnorm.moving_mean.assign(moving_mean)
+        self.batchnorm.moving_variance.assign(moving_variance)
 
         if training:
             self._iteration.assign_add(Kops.array(1, "int64"))
@@ -236,11 +236,6 @@ class QConv2DBatchnorm(QConv2D):
             reduction_axes,
             keepdims=keep_dims,
         )
-        # get batchnorm weights
-        gamma = self.batchnorm.gamma
-        beta = self.batchnorm.beta
-        moving_mean = self.batchnorm.moving_mean
-        moving_variance = self.batchnorm.moving_variance
 
         if self.folding_mode == "batch_stats_folding":
             # using batch mean and variance in the initial training stage
@@ -319,7 +314,8 @@ class QConv2DBatchnorm(QConv2D):
             data_format=self.data_format,
             dilation_rate=self.dilation_rate,
         )
-        if training is True and self.folding_mode == "ema_stats_folding":
+
+        if training and self.folding_mode == "ema_stats_folding":
             batch_inv = 1 / keras.ops.sqrt(variance + self.batchnorm.epsilon)
             y_corr = keras.ops.where(
                 Kops.cast(bn_training, bool),
