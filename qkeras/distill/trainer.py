@@ -91,8 +91,12 @@ def prune_qat(build: Callable, src, preset, train, val, loss, metrics, tcfg: dic
 
 
 def distill(build: Callable, preset, train, val, loss, metrics, tcfg: dict, out: Path | None = None,
-            monitor: str = "val_loss", evaluate: Callable | None = None) -> dict:
+            monitor: str = "val_loss", evaluate: Callable | None = None, init_weights=None) -> dict:
     """Run both phases.
+
+    ``init_weights``: float weights (``.weights.h5`` of an earlier ``distill`` run with the same
+    architecture) loaded before the float phase, i.e. fine-tuning instead of training from
+    scratch; ``evaluate("init", model)`` then scores the starting point.
 
     ``evaluate(stage, model) -> dict`` is called for stages ``"float"``, ``"qat_ptq"`` (QAT graph
     with the float weights, before any QAT step) and ``"qat"``.  Returns ``{"float": model,
@@ -103,6 +107,9 @@ def distill(build: Callable, preset, train, val, loss, metrics, tcfg: dict, out:
     res = {"history": {}, "metrics": {}, "seconds": {}, "prune": None, "qat": None}
 
     fmodel = build("float")
+    if init_weights is not None:
+        fmodel.load_weights(str(init_weights))
+        res["metrics"]["init"] = ev("init", fmodel)
     res["history"]["float"], res["seconds"]["float"] = fit_phase(
         fmodel, train, val, loss, metrics, tcfg["lr"], tcfg["float_epochs"], tcfg, monitor, out, "float")
     res["float"] = fmodel

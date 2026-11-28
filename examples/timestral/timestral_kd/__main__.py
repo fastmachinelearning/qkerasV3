@@ -2,6 +2,8 @@
 
     python -m timestral_kd data   kdd                                  # windows + teacher labels
     python -m timestral_kd train  B_d12_L1_b3_p70_ci --dataset kdd     # float distill -> QAT -> prune
+    python -m timestral_kd data   room --csv room.csv --freq 10min --season 144     # your own sensor log
+    python -m timestral_kd train  --dataset room --init kdd/B_d16_L1_b3_ci_p70 --float-epochs 10  # fine-tune
     python -m timestral_kd export kdd/B_d12_L1_b3_p70_ci               # da4ml Verilog per dense layer
     python -m timestral_kd pnr    kdd/B_d12_L1_b3_p70_ci --jobs 7      # yosys + nextpnr on CCGM1A1
     python -m timestral_kd report kdd/B_d12_L1_b3_p70_ci               # per-layer table + fit summary
@@ -68,10 +70,21 @@ def data_argv(a, extra) -> list[str]:
 
 
 def train_argv(a, extra) -> tuple[list[str], Path]:
-    cfg = find_config(a.config, "students")
+    init = None
+    if getattr(a, "init", None):
+        init = paths.student_dir(a.init)
+        if not (init / "float.weights.h5").exists():
+            raise SystemExit(f"{init}/float.weights.h5 missing - --init needs a trained student")
+    if a.config is None:
+        if init is None:
+            raise SystemExit("give a student config, or --init RUN to fine-tune that student")
+        cfg = init / "config.json"            # fine-tune with the initial student's own architecture
+    else:
+        cfg = find_config(a.config, "students")
     name = json.loads(cfg.read_text())["student"]["name"]
     out = paths.student_dir(f"{a.dataset}/{name}")
-    return ["--config", str(cfg), "--data", str(need_bundle(a.dataset)), "--out", str(out)] + extra, out
+    argv = ["--config", str(cfg), "--data", str(need_bundle(a.dataset)), "--out", str(out)]
+    return argv + (["--init", str(init)] if init else []) + extra, out
 
 
 def sweep_argv(a, extra) -> list[str]:
@@ -180,8 +193,9 @@ def parser() -> argparse.ArgumentParser:
     p.set_defaults(fn=cmd_data)
 
     p = sub.add_parser("train", help="train one student -> runs/students/<dataset>/<name>")
-    p.add_argument("config", help="name in configs/students or a path")
+    p.add_argument("config", nargs="?", default=None, help="name in configs/students or a path")
     p.add_argument("--dataset", required=True)
+    p.add_argument("--init", default=None, help="fine-tune from this trained student (<dataset>/<student>)")
     p.set_defaults(fn=cmd_train)
 
     p = sub.add_parser("sweep", help="train every student of a sweep file in parallel")

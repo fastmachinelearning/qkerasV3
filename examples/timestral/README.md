@@ -15,6 +15,10 @@ student: float distillation -> QAT (B3/B4 preset) -> magnitude pruning
 da4ml Verilog per dense layer -> yosys synth_gatemate + nextpnr (CCGM1A1) -> report
 ```
 
+
+**Tutorial:** [`tutorials/QKerasDistillSensorFineTune.ipynb`](../../tutorials/QKerasDistillSensorFineTune.ipynb) walks through
+your own sensor CSV -> teacher labels -> training from scratch vs fine-tuning -> GateMate engine -> board.
+
 ## Setup
 
 ```bash
@@ -45,7 +49,8 @@ python -m timestral_kd report kdd/B_d12_L1_b3_p70_ci             # 5. per-layer 
 | command | does |
 |---|---|
 | `data synthetic` | coupled synthetic process instead of KDD |
-| `data process --csv FILE --columns A B ...` | your own semicolon CSV as bundle `process` (then `--dataset process`) |
+| `data room --csv FILE --freq 10min --season 144 [--columns A B ...]` | your own sensor log as bundle `room` (any separator, timestamps detected, resampled, short gaps filled; then `--dataset room`) |
+| `train --dataset room --init kdd/B_d16_L1_b3_ci_p70 [--norm-eps 0.0625]` | fine-tune a trained student on new data (architecture taken from the initial student) |
 | `train smoke --dataset kdd` | 1-minute sanity run |
 | `sweep prune_v1 --dataset kdd --jobs 4` | every student of `configs/sweeps/prune_v1.json`, plus `student_sweep.csv` |
 | `plots kdd` | accuracy vs on-chip memory and ablation figures of the sweep |

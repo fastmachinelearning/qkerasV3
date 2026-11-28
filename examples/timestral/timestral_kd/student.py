@@ -47,6 +47,9 @@ class StudentConfig:
     deployment: str = "A"             # A = folded/BRAM, B = streamed constant-weight
     act_fn: str = "silu"              # "silu" (table) or "relu" (no table)
     gate_fn: str = "sigmoid"          # "sigmoid" (table) or "hard_sigmoid" (shift + clamp)
+    norm_eps: float | None = None     # RMSNorm epsilon for float AND quantised student (None: 1e-4 in QAT
+    #                                   only).  Smooth sensor data: ~one ms-quantiser step (1/16 for B3),
+    #                                   else near-flat tokens hit the rsqrt table limit (32x gain).
 
     @classmethod
     def from_dict(cls, d: dict) -> "StudentConfig":
@@ -96,7 +99,9 @@ def build_student(cfg: StudentConfig, num_variates: int, preset: str | None = No
     """Float or QAT student; ``pruner`` (QAT presets only) adds magnitude-pruning masks to every QDense."""
     preset = preset or "float"
     act_map = {"silu": cfg.act_fn, "sigmoid": cfg.gate_fn}
-    kw = STUDENT_QUANT_KW if _presets.is_quantized(preset) else {}
+    kw = dict(STUDENT_QUANT_KW) if _presets.is_quantized(preset) else {}
+    if cfg.norm_eps is not None:
+        kw["min_norm_eps"] = cfg.norm_eps
     factory = make_factory(preset, act_map, pruner=pruner, **kw)
     return kt.build_timestral_multivariate(cfg.spec(), num_variates, cfg.ctx_patches, cfg.hor_patches,
                                            factory=factory, name=f"{cfg.name}_{preset}")
