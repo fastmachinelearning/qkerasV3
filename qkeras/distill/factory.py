@@ -46,10 +46,20 @@ class LayerFactory:
 
 
 class FloatFactory(LayerFactory):
-    """Float layers with activation substitution (``act_map``)."""
+    """Float layers with activation substitution (``act_map``).
 
-    def __init__(self, act_map: dict | None = None):
+    ``min_norm_eps``: lower bound of the RMSNorm epsilon, as in ``QuantFactory``; give both the same
+    value so that float training and QAT normalise identically.
+    """
+
+    def __init__(self, act_map: dict | None = None, min_norm_eps: float | None = None):
         self.act_map = dict(act_map or {})
+        self.min_norm_eps = min_norm_eps
+
+    def norm(self, eps, name):
+        if self.min_norm_eps is not None:
+            eps = max(eps, self.min_norm_eps)
+        return RMSNorm(epsilon=eps, name=name)
 
     def kind(self, kind: str) -> str:
         return self.act_map.get(kind, kind)
@@ -76,7 +86,7 @@ class QuantFactory(FloatFactory):
     def __init__(self, preset, act_map: dict | None = None, pruner=None,
                  prune_filter: Callable[[str], bool] | None = None, min_norm_eps: float | None = None,
                  skip_post: Iterable[str] = (), kernel_initializer: str | None = None):
-        super().__init__(act_map)
+        super().__init__(act_map, min_norm_eps)
         self.p = P.resolve(preset)
         self.pruner = pruner
         self.prune_filter = prune_filter
@@ -142,5 +152,5 @@ def make_factory(preset=None, act_map: dict | None = None, **quant_kw) -> LayerF
     if not P.is_quantized(preset):
         if quant_kw.get("pruner") is not None:
             raise ValueError("pruning is applied in the QAT phase; use a quantised preset")
-        return FloatFactory(act_map)
+        return FloatFactory(act_map, quant_kw.get("min_norm_eps"))
     return QuantFactory(preset, act_map, **quant_kw)

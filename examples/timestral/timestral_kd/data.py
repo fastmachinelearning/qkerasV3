@@ -143,6 +143,57 @@ def load_process_csv(csv_path: str | Path, columns: list[str] | None = None, tim
     return [df[cols].to_numpy(np.float32).T]
 
 
+def load_sensor_csv(csv_path: str | Path, columns: list[str] | None = None, time_col: str | None = None,
+                    freq: str | None = None, sep: str | None = None, decimal: str | None = None,
+                    max_gap: int = 6, agg: str = "mean") -> tuple[np.ndarray, list[str]]:
+    """Any sensor log as CSV -> one regular ``(V, T)`` series and its column names.
+
+    * ``sep`` / ``decimal``: detected when ``None`` (``;`` files default to decimal comma).
+    * ``time_col``: the timestamp column (detected when ``None``: the first column that parses as
+      dates); rows are sorted by it.  Without a timestamp the rows are taken as equally spaced.
+    * ``freq``: resample to this step (pandas offset, e.g. ``"10min"``, ``"1h"``) with ``agg``;
+      needed when the logger is irregular.  Without ``freq`` the rows are used as they are.
+    * Gaps up to ``max_gap`` steps are interpolated; longer dropouts stay NaN and every window that
+      touches them is skipped by :func:`make_windows`.
+    * ``columns``: the variates to keep (default: every numeric column).
+    """
+    import pandas as pd
+
+    with open(csv_path, encoding="utf-8-sig", errors="replace") as f:
+        head = f.readline()
+    if sep is None:
+        sep = max((";", ",", "\t", "|"), key=head.count)
+    if decimal is None:
+        decimal = "," if sep == ";" else "."
+    df = pd.read_csv(csv_path, sep=sep, decimal=decimal, encoding="utf-8-sig")
+    if time_col is None:
+        for c in df.columns:
+            if not pd.api.types.is_numeric_dtype(df[c]):
+                t = pd.to_datetime(df[c], errors="coerce", format="mixed")
+                if t.notna().mean() > 0.9:
+                    time_col = c
+                    break
+    if time_col is not None:
+        if time_col not in df.columns:
+            raise ValueError(f"time column {time_col!r} not in {csv_path} (columns: {list(df.columns)})")
+        df[time_col] = pd.to_datetime(df[time_col], errors="coerce", format="mixed")
+        df = df.dropna(subset=[time_col]).sort_values(time_col).set_index(time_col)
+    cols = list(columns) if columns else [c for c in df.columns]
+    for c in cols:
+        if not pd.api.types.is_numeric_dtype(df[c]):
+            df[c] = pd.to_numeric(df[c].astype(str).str.replace(decimal, ".", regex=False), errors="coerce")
+    cols = [c for c in cols if pd.api.types.is_numeric_dtype(df[c]) and df[c].notna().mean() > 0.5]
+    if not cols:
+        raise ValueError(f"no numeric sensor column in {csv_path}")
+    df = df[cols]
+    if freq is not None:
+        if time_col is None:
+            raise ValueError("freq needs a timestamp column (time_col)")
+        df = df.resample(freq).agg(agg)
+    df = df.interpolate(limit=max_gap, limit_area="inside")
+    return df.to_numpy(np.float32).T, cols
+
+
 # ----------------------------------------------------------------------------- windows
 @dataclass
 class Windows:
