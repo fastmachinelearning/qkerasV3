@@ -45,16 +45,41 @@ class LayerFactory:
         return None
 
 
+@keras.saving.register_keras_serializable(package="qkeras.distill")
+class Clip(keras.layers.Layer):
+    """Symmetric clip ``[-limit, limit]`` (float stand-in for a saturating fixed-point quantiser)."""
+
+    def __init__(self, limit: float, **kw):
+        super().__init__(**kw)
+        self.limit = float(limit)
+
+    def call(self, x):
+        return keras.ops.clip(x, -self.limit, self.limit)
+
+    def get_config(self):
+        return {**super().get_config(), "limit": self.limit}
+
+
 class FloatFactory(LayerFactory):
     """Float layers with activation substitution (``act_map``).
 
     ``min_norm_eps``: lower bound of the RMSNorm epsilon, as in ``QuantFactory``; give both the same
     value so that float training and QAT normalise identically.
+    ``post_clip``: if set, every ``post`` tensor (block outputs that the quantised model passes
+    through the ``a`` quantiser) is clipped to ``[-post_clip, post_clip]`` in float as well, so float
+    training already respects the fixed-point range (range-matched training).
     """
 
-    def __init__(self, act_map: dict | None = None, min_norm_eps: float | None = None):
+    def __init__(self, act_map: dict | None = None, min_norm_eps: float | None = None,
+                 post_clip: float | None = None):
         self.act_map = dict(act_map or {})
         self.min_norm_eps = min_norm_eps
+        self.post_clip = post_clip
+
+    def post(self, name):
+        if self.post_clip is None:
+            return None
+        return Clip(float(self.post_clip), name=name)
 
     def norm(self, eps, name):
         if self.min_norm_eps is not None:
@@ -152,5 +177,5 @@ def make_factory(preset=None, act_map: dict | None = None, **quant_kw) -> LayerF
     if not P.is_quantized(preset):
         if quant_kw.get("pruner") is not None:
             raise ValueError("pruning is applied in the QAT phase; use a quantised preset")
-        return FloatFactory(act_map, quant_kw.get("min_norm_eps"))
+        return FloatFactory(act_map, quant_kw.get("min_norm_eps"), quant_kw.get("post_clip"))
     return QuantFactory(preset, act_map, **quant_kw)

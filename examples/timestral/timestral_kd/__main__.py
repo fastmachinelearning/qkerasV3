@@ -17,6 +17,11 @@
                                                                        # Kolibri Studio LiteX project
     python -m timestral_kd board  kdd/B_d16_L1_b3_ci_p70 --port /dev/ttyACM0   # forecasts on the board
 
+    python -m timestral_kd fm-corpus                                     # real-world corpus (Chronos datasets)
+    python -m timestral_kd fm-pretrain --sources synth=1 --make-pool 3000000 --out runs/fm/synth   # foundation model
+    python -m timestral_kd fm-eval runs/fm/fm_w6 --qat --teacher         # zero-shot on held-out datasets
+    python -m timestral_kd deploy  runs/fm/fm_w6                         # foundation model on the GateMate
+
 Configs are looked up by name in ``configs/students`` / ``configs/sweeps`` (or given as a path).
 Runs are named ``<dataset>/<student>``; all outputs go under ``runs/`` (see ``timestral_kd.paths``).
 Options not listed here are passed on to the underlying module (``python -m timestral_kd.train -h`` ...).
@@ -159,6 +164,15 @@ def cmd_verify(a, extra):
         sequencer.check_all()
 
 
+def cmd_fm(a, extra):
+    from .fm import corpus, pretrain, zeroshot
+    mod = {"fm-corpus": corpus, "fm-pretrain": pretrain, "fm-eval": zeroshot}[a.cmd]
+    argv = extra
+    if a.cmd == "fm-corpus" and "--root" not in extra:
+        argv = ["--root", str(paths.RUNS / "fm" / "corpus")] + extra
+    mod.main(argv)
+
+
 def cmd_deploy(a, extra):
     from . import deploy
     deploy.main([a.run] + extra)
@@ -226,6 +240,12 @@ def parser() -> argparse.ArgumentParser:
     p = sub.add_parser("plots", help="figures of the sweeps in runs/students/<dataset> -> runs/figures")
     p.add_argument("datasets", nargs="+")
     p.set_defaults(fn=cmd_plots)
+
+    for name, text in (("fm-corpus", "download + build the real-world corpus (runs/fm/corpus)"),
+                       ("fm-pretrain", "pre-train a GateMate-sized foundation model (no teacher)"),
+                       ("fm-eval", "zero-shot evaluation on held-out datasets")):
+        p = sub.add_parser(name, help=text, add_help=False)
+        p.set_defaults(fn=cmd_fm, cmd=name)
 
     p = sub.add_parser("deploy", help="whole student as one GateMate engine -> Kolibri Studio LiteX project")
     p.add_argument("run", help="<dataset>/<student>")
