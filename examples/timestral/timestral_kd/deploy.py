@@ -128,10 +128,10 @@ def build(run: str, out: Path, n_selftest: int = 2, verify: int = 0, hw=None, te
 
     # self-test vectors from the test split (falls back to random scaled windows)
     meta = json.loads((run_dir / "config.json").read_text())
-    data = Path(meta.get("data", ""))
-    if not data.exists():
+    data = Path(meta["data"]) if meta.get("data") else None       # foundation-model runs have no bundle
+    if data is None or not data.is_file():
         data = paths.bundle(run_name(run).split("/")[0])
-    if data.exists():
+    if data.is_file():
         b, _ = train.load_bundle(data)
         xs = train.prepare_split(b, "test", cfg)["xs"][:n_selftest]
     else:

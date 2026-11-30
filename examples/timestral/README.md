@@ -130,6 +130,8 @@ timestral_kd/
   hw/dense.py        per-layer Verilog + P&R         deploy.py / board.py   Kolibri Studio project / host client
   hw/fullmodel/      program.py (exact integer program), isa.py (engine compiler + simulator),
                      engine_rtl.py (Verilog), engine_verify.py (Verilator); blocks/sequencer/model_top = older P1-P3a
+  fm/                foundation model without a teacher: synth.py (synthetic series), corpus.py (Chronos
+                     datasets, train / held-out split), pretrain.py (stages A-C), zeroshot.py (fm-eval)
 ```
 
 Everything model-agnostic (factories, presets, losses, trainer, GateMate primitives, fixed-point
@@ -143,6 +145,60 @@ instructions and writes the Verilog plus a Kolibri Studio LiteX project (VexRisc
 variate per engine run). Integer program == instruction simulator == engine RTL (Verilator, bit-exact);
 on the 866 KDD test windows the integer program scores MASE 0.8973 / WQL 0.3723 vs 0.8975 / 0.3724 for
 the Keras QAT model. The per-layer flow above (`export` / `pnr`) stays for fully parallel dense layers.
+
+## Foundation model (no teacher)
+
+The same 6 k-parameter architecture (`B_d16_L1_b3`, `norm_eps` 1/16, no pruning, channel-independent)
+trained from scratch on forecasting itself -- pinball loss on the ground truth, no Timestral labels --
+then evaluated zero-shot on datasets it never saw:
+
+```bash
+python -m timestral_kd fm-corpus                      # 17 Chronos training sets (153 M steps) + 8 held-out sets
+python -m timestral_kd fm-pretrain --stage float --sources synth=1 --make-pool 3000000 --epochs 40 --steps 1000 \
+    --out runs/fm/synth                                                                      # A: synthetic
+python -m timestral_kd fm-pretrain --stage float --sources synth=0.2,real=0.8 --init runs/fm/synth \
+    --epochs 40 --steps 1000 --lr 1e-3 --out runs/fm/synth_real                              # B: real corpus
+python -m timestral_kd fm-pretrain --stage float --range-clip --sources synth=0.2,real=0.8 \
+    --init runs/fm/synth_real --epochs 15 --steps 1000 --lr 5e-4 --out runs/fm/fm_w6         # range-matched
+python -m timestral_kd fm-pretrain --stage qat --preset B3W6 --sources synth=0.2,real=0.8 \
+    --init runs/fm/fm_w6 --epochs 20 --steps 1000 --lr 1e-4 --out runs/fm/fm_w6              # C: QAT
+python -m timestral_kd fm-eval runs/fm/fm_w6 --qat --teacher --n-windows 5                   # zero-shot table
+python -m timestral_kd deploy runs/fm/fm_w6 --verify 4                                       # GateMate project
+```
+
+Zero-shot on the 8 held-out sets (KDD air quality, pedestrian counts, exchange rates, NN5, ERCOT,
+Australian electricity, Saugeen river, Uber; 5 rolling windows per series, 3,398 windows, context 256,
+horizon 64), geometric mean of MASE / WQL relative to seasonal naive, single seed, CPU training (~15 min per 40-epoch stage):
+
+| model | rel. MASE | rel. WQL | P10-P90 cov. |
+|---|---|---|---|
+| Timestral-5M, context 512 (5.2 M params) | 0.736 | 0.593 | 0.775 |
+| foundation model, float (synthetic -> real, range-matched) | 0.948 | 0.814 | 0.772 |
+| **foundation model, B3W6, GateMate engine (bit-exact simulator)** | **0.978** | **0.841** | 0.771 |
+| foundation model, B3 QAT (3-bit weights) | 1.065 | 0.912 | 0.774 |
+| synthetic data only, float | 1.278 | 1.051 | 0.810 |
+| distilled KDD student, GateMate engine | 1.360 | 1.118 | 0.768 |
+
+* Real data is what matters: synthetic-only pre-training is worse than seasonal naive; real-only and
+  synthetic -> real reach about the same MASE (0.948-0.952); synthetic -> real gives better-calibrated
+  bands (coverage 0.77 vs 0.73).
+  Three times the budget (120 epochs, real only) gains little (0.939): the 6 k model is capacity-bound.
+* 3-bit weights are the bottleneck for a model trained on broad data (post-training sweep: only wider
+  weights help, activations / norm / attention formats do not). `B3W6` = B3 with 6-bit weights; every
+  other format is B3, so the GateMate engine is unchanged (69 instructions, 403,978 cycles = 29 ms per
+  forecast at 14 MHz; engine alone 5,633 vs 5,546 yosys cells for the B3 KDD student, weight ROM
+  5,376 x 10 bit instead of x 6 bit).
+* Gains are uneven: better than seasonal naive on KDD, Uber, Saugeen and pedestrian counts, worse on
+  NN5, exchange rates, ERCOT and Australian electricity (without KDD the engine is at 0.998).
+* As a starting point for your own sensors it beats both alternatives at the same QAT preset
+  (room-climate log of the tutorial, test MASE, seasonal naive 1.93, teacher 1.31): 1.74 vs 1.93
+  (scratch) / 1.98 (from the KDD student) with all 4,027 training windows, 2.12 vs 2.70 / 2.90 with
+  400. Zero-shot on that log it is poor (3.25), so fine-tune.
+* `--range-clip` (float model saturates like the fixed-point one) is free in float and helps B3 QAT
+  only slightly (1.065 -> 1.049); it is kept for B3W6.
+* Licences: the pre-training corpus (autogluon/chronos_datasets) mixes CC BY 4.0, MIT, Apache-2.0, CC0
+  and datasets without a stated licence (`corpus.DATASETS`): research use until checked. The
+  foundation model itself uses no Timestral weights or labels (pinball on ground truth only).
 
 ## Notes
 

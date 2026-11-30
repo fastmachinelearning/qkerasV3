@@ -59,6 +59,12 @@ PRESETS: dict[str, dict | None] = {
                gain="quantized_bits(5,2,alpha=1)", score="quantized_bits(7,4,alpha=1)",
                exp="quantized_bits(7,1,keep_negative=0,alpha=1)", inv="quantized_bits(7,1,keep_negative=0,alpha=1)",
                prob="quantized_bits(6,1,keep_negative=0,alpha=1)"),
+    # B3 with wider weights: every activation / norm / attention format is the B3 one (so the B3
+    # sequential GateMate engine runs it unchanged; only its weight ROM is 1-3 bits wider).  For
+    # models trained on broad data (the timestral_kd foundation model), where 3-bit weights dominate
+    # the quantisation error.
+    "B3W4": None,
+    "B3W6": None,
     # wide preset of the first Timestral PTQ / range-analysis scripts (gain = w, exp = prob,
     # sig_out = lut_out); used with ``QuantFactory(..., skip_post=("head",))``.
     "W8A14": dict(w="quantized_bits(8, 2, alpha=None)", b="quantized_bits(12, 4, alpha=None)",
@@ -71,6 +77,8 @@ PRESETS: dict[str, dict | None] = {
                   prob="quantized_bits(12, 0, keep_negative=False)"),
 }
 
+PRESETS["B3W4"] = {**PRESETS["B3"], "w": "quantized_bits(4,1,alpha='auto_po2')"}
+PRESETS["B3W6"] = {**PRESETS["B3"], "w": "quantized_bits(6,1,alpha='auto_po2')"}
 
 def register_preset(name: str, roles: dict | None, overwrite: bool = False) -> None:
     """Add a preset (``roles`` may be partial; ``None`` = float)."""

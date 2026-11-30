@@ -50,6 +50,8 @@ class StudentConfig:
     norm_eps: float | None = None     # RMSNorm epsilon for float AND quantised student (None: 1e-4 in QAT
     #                                   only).  Smooth sensor data: ~one ms-quantiser step (1/16 for B3),
     #                                   else near-flat tokens hit the rsqrt table limit (32x gain).
+    range_clip: bool = False          # float model clips block outputs to the range of the preset's "a"
+    #                                   quantiser (range-matched training; see FloatFactory.post_clip)
 
     @classmethod
     def from_dict(cls, d: dict) -> "StudentConfig":
@@ -95,6 +97,12 @@ class StudentConfig:
 
 
 # ----------------------------------------------------------------------------- build
+def post_clip_limit(preset) -> float:
+    """Saturation limit of the preset's ``a`` quantiser: ``2**integer`` for ``quantized_bits(bits, integer)``."""
+    _, integer = _presets.bits_int(_presets.resolve(preset)["a"])
+    return float(2 ** integer)
+
+
 def build_student(cfg: StudentConfig, num_variates: int, preset: str | None = None, pruner=None) -> keras.Model:
     """Float or QAT student; ``pruner`` (QAT presets only) adds magnitude-pruning masks to every QDense."""
     preset = preset or "float"
@@ -102,6 +110,8 @@ def build_student(cfg: StudentConfig, num_variates: int, preset: str | None = No
     kw = dict(STUDENT_QUANT_KW) if _presets.is_quantized(preset) else {}
     if cfg.norm_eps is not None:
         kw["min_norm_eps"] = cfg.norm_eps
+    if cfg.range_clip and not _presets.is_quantized(preset) and _presets.is_quantized(cfg.preset):
+        kw["post_clip"] = post_clip_limit(cfg.preset)
     factory = make_factory(preset, act_map, pruner=pruner, **kw)
     return kt.build_timestral_multivariate(cfg.spec(), num_variates, cfg.ctx_patches, cfg.hor_patches,
                                            factory=factory, name=f"{cfg.name}_{preset}")
