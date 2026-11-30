@@ -57,6 +57,7 @@ endmodule
 
 def verify(img: Image, x_codes: np.ndarray, workdir: str, verilator: str | None = None, keep: bool = True) -> dict:
     verilator = verilator or os.environ.get("VERILATOR", "verilator")
+    workdir = os.path.abspath(workdir)          # verilator runs with cwd=workdir; a relative -Mdir would nest
     os.makedirs(workdir, exist_ok=True)
     p = engine_rtl.write(img, workdir)
     N = x_codes.shape[0]
