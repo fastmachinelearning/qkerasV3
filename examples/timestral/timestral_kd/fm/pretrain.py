@@ -248,13 +248,21 @@ def build_sources(spec: dict, cfg: stu.StudentConfig, corpus_root=None, val_frac
 
 
 # ----------------------------------------------------------------------------- training
+# Hardware formats pinned for foundation-model deploys.  With the default 12-bit input (steps of 1/256 on
+# the asinh scale) the engine drifts from the Keras QAT model on smooth series (Chronos Benchmark II
+# exchange rate: MASE 2.57 vs 2.12); 16 bits (1/4096) reproduces the QAT model.  No extra logic: the
+# engine datapath is already wider, only scale constants change; >16 bits would overflow the firmware.
+FM_HW = {"in_bits": 16}
+
+
 def write_deploy_metrics(out, cfg: stu.StudentConfig) -> None:
     """Minimal ``metrics.json`` so that ``deploy`` / ``hw`` accept a foundation-model run (channel-independent: V=1)."""
     out = Path(out)
     old = json.loads((out / "metrics.json").read_text()) if (out / "metrics.json").exists() else {}
     (out / "metrics.json").write_text(json.dumps({**old, "name": cfg.name, "dataset": "foundation", "V": 1,
                                                   "preset": cfg.preset, "deployment": cfg.deployment,
-                                                  "variate_every": cfg.variate_every}, indent=1))
+                                                  "variate_every": cfg.variate_every,
+                                                  "hw": {**FM_HW, **old.get("hw", {})}}, indent=1))
 
 
 def pretrain(out, sources: dict, stage: str = "float", init=None, conf: dict | None = None, epochs: int = 20,

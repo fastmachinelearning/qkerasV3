@@ -63,6 +63,19 @@ def test_pretrain_float_then_qat_writes_deployable_run(tmp_path):
     assert conf["student"]["preset"] == "B3W6" and conf["student"]["range_clip"]
     assert set(conf["pretrain"]) == {"float", "qat"}
     met = json.loads((out / "metrics.json").read_text())
-    assert met["V"] == 1 and met["preset"] == "B3W6"
+    assert met["V"] == 1 and met["preset"] == "B3W6" and met["hw"] == pt.FM_HW
     for f in ("float.weights.h5", "qat.weights.h5", "history.json"):
         assert (out / f).exists()
+
+    # deploy picks the pinned input width up from metrics.json; --in-bits overrides it
+    from timestral_kd import deploy
+    from timestral_kd.hw.fullmodel import program as pg
+
+    s = deploy.build(str(out), tmp_path / "dep", n_selftest=1)
+    assert s["in_bits"] == pt.FM_HW["in_bits"] == pg.Program.load(str(tmp_path / "dep" / "codec.npz")).hw["in_bits"]
+    assert "4 hex digits each" in (tmp_path / "dep" / "README.md").read_text()
+    assert json.loads((tmp_path / "dep" / "nn.json").read_text())["mem"]["in_word_bits"] == 16
+    s12 = deploy.main([str(out), "--out", str(tmp_path / "dep12"), "--selftest", "1", "--in-bits", "12"])
+    assert s12["in_bits"] == 12 and "3 hex digits each" in (tmp_path / "dep12" / "README.md").read_text()
+    with pytest.raises(ValueError, match="int16_t"):
+        deploy.build(str(out), tmp_path / "dep20", n_selftest=1, hw=pg.HWFormats(in_bits=20))

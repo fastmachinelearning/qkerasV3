@@ -85,7 +85,7 @@ tensor engine ({n_instr} instructions, {cycles} cycles per variate, about {ms:.0
 * Forecasts from the host: `python -m timestral_kd board {run} --port /dev/ttyACM0`
   (encodes windows with `codec.npz`, sends `run <hex>`, decodes the quantiles).
 
-Firmware commands: `info`, `run <hex>` ({V} x {in_len} words, 3 hex digits each), `bench <n>`,
+Firmware commands: `info`, `run <hex>` ({V} x {in_len} words, {in_digits} hex digits each), `bench <n>`,
 `selftest`, `echo 0|1`, `reboot`.
 """
 
@@ -117,6 +117,10 @@ def build(run: str, out: Path, n_selftest: int = 2, verify: int = 0, hw=None, te
     from .hw.fullmodel import program as pg
 
     run_dir = paths.student_dir(run)
+    if hw is None:          # a run may pin its hardware formats (foundation models: wider input)
+        mpath = run_dir / "metrics.json"
+        hw_spec = json.loads(mpath.read_text()).get("hw") if mpath.exists() else None
+        hw = pg.HWFormats(**hw_spec) if hw_spec else None
     prog, model = pg.extract(str(run_dir), hw)
     img = isa.compile_program(prog)
     cfg = stu.StudentConfig.from_dict(prog.cfg)
@@ -153,6 +157,8 @@ def build(run: str, out: Path, n_selftest: int = 2, verify: int = 0, hw=None, te
 
     from .hw.fullmodel.program import HWFormats
     in_bits = HWFormats(**prog.hw).in_bits
+    if in_bits > 16:
+        raise ValueError(f"in_bits={in_bits}: the firmware carries input words as int16_t")
     out_bits = int(prog.F("a")["bits"])
     nn = dict(top="timestral_engine", sources=["rtl/engine.v"],
               memfiles=[f"rtl/{m}.mem" for m in ("irom", "wrom", "crom", "lrom")],
@@ -169,7 +175,7 @@ def build(run: str, out: Path, n_selftest: int = 2, verify: int = 0, hw=None, te
     prog.save(str(out / "codec.npz"))
 
     summary = dict(run=run, out=str(out), instructions=len(img.instrs), ram_words=img.ram_words,
-                   variates=V, in_len=img.in_len, out_len=img.out_len, selftest=N)
+                   variates=V, in_len=img.in_len, out_len=img.out_len, in_bits=in_bits, selftest=N)
     if verify:
         from .hw.fullmodel import engine_verify
         r = engine_verify.verify(img, codes.reshape(N * V, T)[:verify], str(out / "verify"), keep=False)
@@ -177,7 +183,7 @@ def build(run: str, out: Path, n_selftest: int = 2, verify: int = 0, hw=None, te
     cyc = summary.get("cycles", 404_000)
     (out / "README.md").write_text(README.format(name=cfg.name, n_instr=len(img.instrs), cycles=cyc,
                                                  ms=V * cyc / (sys_clk / 1e3), mhz=sys_clk / 1e6, V=V, run=run,
-                                                 in_len=img.in_len))
+                                                 in_len=img.in_len, in_digits=(in_bits + 3) // 4))
     (out / "soc.py").write_text(SOC_PY.format(seed=seed, clk=sys_clk, mhz=sys_clk / 1e6))
     summary.update(nextpnr_seed=seed, sys_clk_hz=sys_clk)
     tmpl = _template(template)
@@ -277,11 +283,19 @@ def main(argv=None):
     ap.add_argument("--template", default=None, help="Kolibri Studio LiteX project template directory")
     ap.add_argument("--seed", type=int, default=2, help="nextpnr seed written into the project soc.py")
     ap.add_argument("--sys-clk-mhz", type=float, default=14.0, help="default SoC clock of the project soc.py")
+    ap.add_argument("--in-bits", type=int, default=None,
+                    help="input word width (default: the run's metrics.json 'hw', else HWFormats().in_bits = 12)")
     a = ap.parse_args(argv)
     os.environ.setdefault("KERAS_BACKEND", "tensorflow")
     name = run_name(a.run)
     out = a.out or paths.RUNS / "deploy" / name
-    s = build(a.run, out, a.selftest, a.verify, template=a.template, seed=a.seed,
+    hw = None
+    if a.in_bits:
+        from .hw.fullmodel.program import HWFormats
+        mpath = paths.student_dir(a.run) / "metrics.json"
+        spec = (json.loads(mpath.read_text()).get("hw") if mpath.exists() else None) or {}
+        hw = HWFormats(**{**spec, "in_bits": a.in_bits})
+    s = build(a.run, out, a.selftest, a.verify, hw=hw, template=a.template, seed=a.seed,
               sys_clk=a.sys_clk_mhz * 1e6)
     if a.studio_url:
         s["studio"] = upload(out, a.studio_url, f"timestral {name}")
