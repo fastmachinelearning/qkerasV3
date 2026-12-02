@@ -79,3 +79,32 @@ def test_pretrain_float_then_qat_writes_deployable_run(tmp_path):
     assert s12["in_bits"] == 12 and "3 hex digits each" in (tmp_path / "dep12" / "README.md").read_text()
     with pytest.raises(ValueError, match="int16_t"):
         deploy.build(str(out), tmp_path / "dep20", n_selftest=1, hw=pg.HWFormats(in_bits=20))
+
+
+def test_ram16_deploy_matches_reference_and_fits(tmp_path):
+    """16-bit engine RAM: calibrated formats, program.forward == ISA simulator, every stored value in range,
+    32-bit deploys unchanged."""
+    from timestral_kd import deploy
+    from timestral_kd import teacher as tch
+    from timestral_kd.fm import synth
+    from timestral_kd.hw.fullmodel import isa
+    from timestral_kd.hw.fullmodel import program as pg
+
+    out = tmp_path / "fm"
+    pt.pretrain(out, {"synth": 1}, "float", epochs=1, steps=2, batch=8, verbose=0, range_clip=True)
+    pt.pretrain(out, {"synth": 1}, "qat", epochs=1, steps=2, batch=8, verbose=0, preset="B3W6A11")
+    s = deploy.build(str(out), tmp_path / "dep", n_selftest=1, hw=pg.HWFormats(in_bits=16, ram_bits=16),
+                     soc=dict(main_ram_size=16384, integrated_sram_size=4096))
+    assert s["ram_bits"] == 16 and s["ram_formats"]["store_f"]
+    nn = json.loads((tmp_path / "dep" / "nn.json").read_text())
+    assert nn["soc"] == {"cpu_variant": "minimal", "main_ram_size": 16384, "integrated_sram_size": 4096}
+    assert "reg [15:0] ram" in (tmp_path / "dep" / "rtl" / "engine.v").read_text()
+    prog = pg.Program.load(str(tmp_path / "dep" / "codec.npz"))
+    assert prog.hw["ram_bits"] == 16
+    x = synth.generate(64, prog.cfg["ctx_steps"], seed=123)
+    xs, _, _ = tch.student_frame(x[:, None, :], prog.cfg["patch_size"])
+    r = isa.check(prog, pg.quantize_input(xs, prog.hw))
+    assert r["mismatches"] == 0 and r["ram_width"] <= 16
+    p32 = deploy.build(str(out), tmp_path / "dep32", n_selftest=1, hw=pg.HWFormats(in_bits=16))
+    assert p32["ram_bits"] == 32 and "ram_formats" not in p32
+    assert "reg [31:0] ram" in (tmp_path / "dep32" / "rtl" / "engine.v").read_text()

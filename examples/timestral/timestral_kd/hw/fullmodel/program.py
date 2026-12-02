@@ -69,6 +69,25 @@ def clip(x, F: dict):
     return np.clip(x, F["lo"], F["hi"])
 
 
+def ram_range(hw: dict) -> tuple[int, int] | None:
+    """Saturation range of a value written to the engine RAM (None: 32-bit words, no saturation)."""
+    rb = int(hw.get("ram_bits", 32))
+    return None if rb >= 32 else (-(1 << (rb - 1)), (1 << (rb - 1)) - 1)
+
+
+def _sat(prog, x):
+    r = ram_range(prog.hw)
+    return x if r is None else np.clip(x, r[0], r[1])
+
+
+def _store(prog, key, x, fx):
+    """A value the engine writes to RAM: rounded (half even) to ``store_f[key]`` bits if that is coarser, saturated."""
+    cap = (prog.hw.get("store_f") or {}).get(key)
+    if cap is not None and cap < fx:
+        x, fx = rne_shift(x, fx - cap), cap
+    return _sat(prog, x), fx
+
+
 def requant(x, f_from: int, F: dict):
     """qkeras quantizer ``F`` applied to an exact value with ``f_from`` fractional bits."""
     return clip(rne_shift(x, f_from - F["f"]), F)
@@ -87,6 +106,9 @@ class HWFormats:
     score_f: int = 16          # q.k and scaled scores before max-subtraction
     invsqrt_f: int = 20        # 1 / sqrt(head_dim)
     ms_f: int = 16             # residual precision used for the RMSNorm mean square
+    ram_bits: int = 32         # engine data-RAM word: values written to RAM saturate to this many bits
+    store_f: dict = field(default_factory=dict)   # name -> max fractional bits of a stored dense output
+                                                  # (or "b<i>_swiglu"); set by ``calibrate_ram`` for ram_bits < 32
 
     @property
     def in_f(self) -> int:
@@ -258,7 +280,7 @@ def _dense(prog, name, x, fx):
     fy = fx + d["fw"]
     if d["b"] is not None:
         y = y + (d["b"] << (fy - d["fb"]) if fy >= d["fb"] else rne_shift(d["b"], d["fb"] - fy))
-    return y, fy
+    return _store(prog, name, y, fy)
 
 
 def _align(x, fx, f):
@@ -308,15 +330,15 @@ def _rope(prog, x, fx):
     x1, x2 = x[..., :n], x[..., half:half + n]
     y[..., :n] = x1 * c - x2 * s
     y[..., half:half + n] = x2 * c + x1 * s
-    return rhu_shift(y, fx + hw["rope_f"] - hw["qrot_f"]), hw["qrot_f"]
+    return _sat(prog, rhu_shift(y, fx + hw["rope_f"] - hw["qrot_f"])), hw["qrot_f"]
 
 
 def _attention(prog, qh, kh, vh, fq, fv):
     """q, k at qrot_f, v at fv: (N, S, H, hd) -> (N, S, H*hd) a-format codes."""
     hw = prog.hw
     Fs, Fe, Fi, Fp, Fa = prog.F("score"), prog.F("exp"), prog.F("inv"), prog.F("prob"), prog.F("a")
-    s = rhu_shift(np.einsum("nqhd,nkhd->nhqk", qh, kh), 2 * fq - hw["score_f"])   # q.k at score_f
-    s = rhu_shift(s * prog.invsqrt, hw["invsqrt_f"])                   # / sqrt(hd), at score_f
+    s = _sat(prog, rhu_shift(np.einsum("nqhd,nkhd->nhqk", qh, kh), 2 * fq - hw["score_f"]))   # q.k at score_f
+    s = _sat(prog, rhu_shift(s * prog.invsqrt, hw["invsqrt_f"]))      # / sqrt(hd), at score_f
     m = prog.mask[None, None]
     smax = np.max(np.where(m, s, np.iinfo(np.int64).min // 4), axis=-1, keepdims=True)
     sc = np.where(m, clip(rne_shift(s - smax, hw["score_f"] - Fs["f"]), Fs), Fs["lo"])   # <= 0
@@ -349,12 +371,12 @@ def forward(prog: Program, x_codes: np.ndarray, trace: dict | None = None) -> np
     o1, fo1 = _dense(prog, "embed_output", a1, fa1)
     r1, fr1 = _dense(prog, "embed_residual", pin, fin)
     f = max(fo1, fr1)
-    e = requant(_align(o1, fo1, f) + _align(r1, fr1, f), f, Fa)
+    e = requant(_sat(prog, _align(o1, fo1, f)) + _align(r1, fr1, f), f, Fa)
     t["embed_post"] = (e, Fa["f"])
 
     # residual stream at tok_f; forecast-query tokens appended
     fres = hw["tok_f"]
-    xs = np.concatenate([e << (fres - Fa["f"]), np.broadcast_to(prog.token, (N * V, d["h"], D))], axis=1)
+    xs = np.concatenate([_sat(prog, e << (fres - Fa["f"])), np.broadcast_to(prog.token, (N * V, d["h"], D))], axis=1)
 
     for b in range(d["B"]):
         n, fn = _rmsnorm(prog, f"b{b}_attn_norm0", xs, fres)
@@ -369,10 +391,10 @@ def forward(prog: Program, x_codes: np.ndarray, trace: dict | None = None) -> np
         g, fgd = _dense(prog, f"b{b}_attn0_gate", n, fn)
         gs, fgs = _gate(prog, g, fgd, c["gate_fn"])
         t[f"b{b}_attn0_gate_sig_q"] = (gs, fgs)
-        wo, fwo = _dense(prog, f"b{b}_attn0_wO", o * gs, fo + fgs)
+        wo, fwo = _dense(prog, f"b{b}_attn0_wO", _sat(prog, o * gs), fo + fgs)
         po = requant(wo, fwo, Fa)
         t[f"b{b}_attn0_post"] = (po, Fa["f"])
-        xs = xs + (po << (fres - Fa["f"]))
+        xs = _sat(prog, xs + (po << (fres - Fa["f"])))
 
         n, fn = _rmsnorm(prog, f"b{b}_mlp_norm", xs, fres)
         t[f"b{b}_mlp_norm"] = (n, fn)
@@ -380,10 +402,11 @@ def forward(prog: Program, x_codes: np.ndarray, trace: dict | None = None) -> np
         gate, up = w12[..., :M], w12[..., M:]
         ua, fua = _act(prog, up, f12, c["act_fn"])
         t[f"b{b}_silu"] = (ua, fua)
-        w3, f3 = _dense(prog, f"b{b}_w3", gate * ua, f12 + fua)
+        sw, fsw = _store(prog, f"b{b}_swiglu", gate * ua, f12 + fua)
+        w3, f3 = _dense(prog, f"b{b}_w3", sw, fsw)
         pm = requant(w3, f3, Fa)
         t[f"b{b}_mlp_post"] = (pm, Fa["f"])
-        xs = xs + (pm << (fres - Fa["f"]))
+        xs = _sat(prog, xs + (pm << (fres - Fa["f"])))
 
     n, fn = _rmsnorm(prog, "out_norm", xs, fres)
     t["out_norm"] = (n, fn)
@@ -393,7 +416,7 @@ def forward(prog: Program, x_codes: np.ndarray, trace: dict | None = None) -> np
     ho, fho = _dense(prog, "head_output", ha, fha)
     hr, fhr = _dense(prog, "head_residual", dt, fn)
     f = max(fho, fhr)
-    raw = requant(_align(ho, fho, f) + _align(hr, fhr, f), f, Fa)
+    raw = requant(_sat(prog, _align(ho, fho, f)) + _align(hr, fhr, f), f, Fa)
     t["head_post"] = (raw, Fa["f"])
     return raw.reshape(N, V, d["h"] * P, d["Q"])
 

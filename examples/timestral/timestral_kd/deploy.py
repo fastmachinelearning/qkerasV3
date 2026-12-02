@@ -108,8 +108,20 @@ def _template(given=None) -> Path | None:
     return None
 
 
+def calib_codes(prog, n: int = 512, seed: int = 7) -> np.ndarray:
+    """Input codes ``(n, ctx)`` of synthetic windows (all ``fm.synth`` families) for RAM-width calibration."""
+    from . import teacher as tch
+    from .fm import synth
+    from .hw.fullmodel import program as pg
+
+    T = int(prog.cfg["ctx_steps"])
+    x = synth.generate(n, T, seed=seed).astype(np.float32)
+    xs, _, _ = tch.student_frame(x[:, None, :], prog.cfg["patch_size"])
+    return pg.quantize_input(xs, prog.hw)[:, 0]
+
+
 def build(run: str, out: Path, n_selftest: int = 2, verify: int = 0, hw=None, template=None,
-          seed: int = 2, sys_clk: float = 14e6) -> dict:
+          seed: int = 2, sys_clk: float = 14e6, soc: dict | None = None) -> dict:
     """Write the project; returns a summary dict."""
     from . import student as stu
     from . import train
@@ -121,6 +133,15 @@ def build(run: str, out: Path, n_selftest: int = 2, verify: int = 0, hw=None, te
         mpath = run_dir / "metrics.json"
         hw_spec = json.loads(mpath.read_text()).get("hw") if mpath.exists() else None
         hw = pg.HWFormats(**hw_spec) if hw_spec else None
+    calib = None
+    if hw is not None and hw.ram_bits < 32 and not hw.store_f:
+        # narrow engine RAM: size the stored formats on synthetic windows, then extract with them
+        import dataclasses
+
+        prog0, _ = pg.extract(str(run_dir), hw)
+        over = isa.calibrate_ram(prog0, calib_codes(prog0), hw.ram_bits)
+        calib = over.pop("calib")
+        hw = dataclasses.replace(hw, **over)
     prog, model = pg.extract(str(run_dir), hw)
     img = isa.compile_program(prog)
     cfg = stu.StudentConfig.from_dict(prog.cfg)
@@ -166,7 +187,7 @@ def build(run: str, out: Path, n_selftest: int = 2, verify: int = 0, hw=None, te
               out_bits=V * img.out_len * out_bits, clk_port="clk", cycles=0, family="rtl", classes=[],
               interface="memory",
               # the engine needs ~25 of the 64 block-RAM halves: cache-less CPU so the SoC fits next to it
-              soc=dict(cpu_variant="minimal"),
+              soc=dict(cpu_variant="minimal", **(soc or {})),
               mem=dict(rst_port="rst", start_port="start", busy_port="busy", done_port="done", we_port="host_we",
                        addr_port="host_addr", wdata_port="host_wdata", rdata_port="host_rdata",
                        addr_bits=p["RAM_AW"], in_base=img.xin, in_len=img.in_len, in_word_bits=in_bits,
@@ -175,7 +196,11 @@ def build(run: str, out: Path, n_selftest: int = 2, verify: int = 0, hw=None, te
     prog.save(str(out / "codec.npz"))
 
     summary = dict(run=run, out=str(out), instructions=len(img.instrs), ram_words=img.ram_words,
-                   variates=V, in_len=img.in_len, out_len=img.out_len, in_bits=in_bits, selftest=N)
+                   variates=V, in_len=img.in_len, out_len=img.out_len, in_bits=in_bits, ram_bits=img.ram_bits,
+                   selftest=N)
+    if calib is not None:
+        summary["ram_formats"] = dict(tok_f=prog.hw["tok_f"], qrot_f=prog.hw["qrot_f"], score_f=prog.hw["score_f"],
+                                      store_f=prog.hw["store_f"], calib=calib)
     if verify:
         from .hw.fullmodel import engine_verify
         r = engine_verify.verify(img, codes.reshape(N * V, T)[:verify], str(out / "verify"), keep=False)
@@ -285,17 +310,26 @@ def main(argv=None):
     ap.add_argument("--sys-clk-mhz", type=float, default=14.0, help="default SoC clock of the project soc.py")
     ap.add_argument("--in-bits", type=int, default=None,
                     help="input word width (default: the run's metrics.json 'hw', else HWFormats().in_bits = 12)")
+    ap.add_argument("--ram-bits", type=int, default=None,
+                    help="engine data-RAM word width (default: metrics.json 'hw', else 32); < 32 calibrates the "
+                         "stored formats on synthetic windows and saturates beyond them")
+    ap.add_argument("--main-ram-kb", type=int, default=None, help="SoC main RAM (firmware) size in KiB (nn.json soc)")
+    ap.add_argument("--sram-kb", type=int, default=None, help="SoC SRAM (stack / data) size in KiB (nn.json soc)")
     a = ap.parse_args(argv)
     os.environ.setdefault("KERAS_BACKEND", "tensorflow")
     name = run_name(a.run)
     out = a.out or paths.RUNS / "deploy" / name
     hw = None
-    if a.in_bits:
+    cli = {k: v for k, v in (("in_bits", a.in_bits), ("ram_bits", a.ram_bits)) if v}
+    if cli:
         from .hw.fullmodel.program import HWFormats
         mpath = paths.student_dir(a.run) / "metrics.json"
         spec = (json.loads(mpath.read_text()).get("hw") if mpath.exists() else None) or {}
-        hw = HWFormats(**{**spec, "in_bits": a.in_bits})
-    s = build(a.run, out, a.selftest, a.verify, hw=hw, template=a.template, seed=a.seed,
+        hw = HWFormats(**{**spec, **cli})
+    soc = {k: v * 1024 for k, v in (("main_ram_size", a.main_ram_kb), ("integrated_sram_size", a.sram_kb)) if v}
+    mpath = paths.student_dir(a.run) / "metrics.json"
+    soc = {**((json.loads(mpath.read_text()).get("soc") if mpath.exists() else None) or {}), **soc}
+    s = build(a.run, out, a.selftest, a.verify, hw=hw, template=a.template, seed=a.seed, soc=soc,
               sys_clk=a.sys_clk_mhz * 1e6)
     if a.studio_url:
         s["studio"] = upload(out, a.studio_url, f"timestral {name}")

@@ -34,7 +34,7 @@ from dataclasses import asdict, dataclass, field
 
 import numpy as np
 
-from .program import HWFormats, Program, rhu_shift, rne_div, rne_shift
+from .program import HWFormats, Program, ram_range, rhu_shift, rne_div, rne_shift
 
 RAM, WROM, CROM, IMM = 0, 1, 2, 3       # IMM = CROM with all strides 0 (kept separate for readability)
 SPACES = {RAM: "RAM", WROM: "WROM", CROM: "CROM", IMM: "CROM"}
@@ -89,6 +89,9 @@ class Image:
     out_len: int
     luts: dict = field(default_factory=dict)      # name -> (base, offset)
     bufs: dict = field(default_factory=dict)      # name -> (base, rows, cols)
+    ram_bits: int = 32                            # data-RAM word width (values written are kept in range)
+    stores: dict = field(default_factory=dict)    # instruction note -> (value class, fractional bits) of what it
+                                                  # writes to RAM unclipped (``calibrate_ram`` sizes these)
 
     def to_dict(self):
         return dict(instrs=[asdict(i) for i in self.instrs], ram_words=self.ram_words, xin=self.xin,
@@ -118,8 +121,11 @@ def compile_program(prog: Program) -> Image:
     Fs, Fe, Fi, Fp, Fsig = prog.F("score"), prog.F("exp"), prog.F("inv"), prog.F("prob"), prog.F("sig_out")
     fin = HWFormats(**hw).in_f
     fres = hw["tok_f"]
+    SAT = ram_range(hw)                    # None (32-bit RAM) or the saturation range of every RAM write
+    store_f = hw.get("store_f") or {}
     wrom, crom, lrom = _Mem(), _Mem(), _Mem()
     ins: list[Instr] = []
+    stores: dict = {}
     bufs: dict = {}
     top = [0]
 
@@ -157,9 +163,11 @@ def compile_program(prog: Program) -> Image:
         wb = wrom.put(("W", name, W.shape[0]), W)
         if init is None and dd["b"] is not None:
             init = Opnd(CROM, crom.put(("b", name, fy), dd["b"] << (fy - dd["fb"])), 0, 1, 0)
+        fo = min(fy, store_f[name]) if name in store_f else fy      # narrow RAM: stored at fewer bits
+        stores[note] = (name, fo)
         ins.append(Instr(note, rows, O, K, Opnd(RAM, xbase, xcols, 0, 1), Opnd(WROM, wb, 0, 1, O),
-                         Opnd(RAM, out, O, 1, 0), init=init))
-        return fy
+                         Opnd(RAM, out, O, 1, 0), init=init, shift=fy - fo, clip=SAT))
+        return fo
 
     def act(note, src, rows, cols, sstride, fx, out):
         """activation (relu / table) of a RAM block -> out codes; returns f."""
@@ -178,7 +186,7 @@ def compile_program(prog: Program) -> Image:
         f = max(fa_, fb_)
         tmp = buf(note + "_al", rows, cols)
         ins.append(Instr(note + " align", rows, cols, 1, Opnd(RAM, a_base, cols, 1, 0), imm(1 << (f - fa_)),
-                         Opnd(RAM, tmp, cols, 1, 0)))
+                         Opnd(RAM, tmp, cols, 1, 0), clip=SAT))
         ins.append(Instr(note, rows, cols, 1, Opnd(RAM, b_base, cols, 1, 0), imm(1 << (f - fb_)),
                          Opnd(RAM, out, cols, 1, 0), init=Opnd(RAM, tmp, cols, 1, 0), shift=f - F["f"],
                          clip=clipF(F)))
@@ -216,8 +224,9 @@ def compile_program(prog: Program) -> Image:
 
     # ---------------- residual stream (tok_f), forecast-query tokens
     res = buf("res", S, D)
+    stores.update({"res <- embed": ("res", fres), "res <- token": ("res", fres)})
     ins.append(Instr("res <- embed", L, D, 1, Opnd(RAM, e, D, 1, 0), imm(1 << (fres - Fa["f"])),
-                     Opnd(RAM, res, D, 1, 0)))
+                     Opnd(RAM, res, D, 1, 0), clip=SAT))
     tb = crom.put(("token",), prog.token)
     ins.append(Instr("res <- token", h, D, 0, Opnd(), Opnd(), Opnd(RAM, res + L * D, D, 1, 0),
                      init=Opnd(CROM, tb, 0, 1, 0)))
@@ -242,22 +251,24 @@ def compile_program(prog: Program) -> Image:
         sh = fq + hw["rope_f"] - hw["qrot_f"]
         for t, dst in ((0, qr), (1, kr)):
             for hh in range(H):
+                for part in ("lo", "pass lo", "hi", "pass hi"):
+                    stores[f"b{b} rope{t}{hh} {part}"] = ("qrot", hw["qrot_f"])
                 col = lambda j: (t * hd + j) * H + hh           # noqa: E731
                 ob = dst + hh * hd
                 # rotated low part: y_j = x_j cos_j - x_{j+half} sin_j
                 ins.append(Instr(f"b{b} rope{t}{hh} lo", S, n, 2, Opnd(RAM, qkv + col(0), 3 * D, H, half * H),
-                                 Opnd(CROM, t1, 2 * n, 2, 1), Opnd(RAM, ob, D, 1, 0), shift=sh, rnd=RHU))
+                                 Opnd(CROM, t1, 2 * n, 2, 1), Opnd(RAM, ob, D, 1, 0), shift=sh, rnd=RHU, clip=SAT))
                 if half > n:
                     ins.append(Instr(f"b{b} rope{t}{hh} pass lo", S, half - n, 1,
                                      Opnd(RAM, qkv + col(n), 3 * D, H, 0), imm(1 << hw["rope_f"]),
-                                     Opnd(RAM, ob + n, D, 1, 0), shift=sh, rnd=RHU))
+                                     Opnd(RAM, ob + n, D, 1, 0), shift=sh, rnd=RHU, clip=SAT))
                 # rotated high part: y_{j+half} = x_{j+half} cos_j + x_j sin_j
                 ins.append(Instr(f"b{b} rope{t}{hh} hi", S, n, 2, Opnd(RAM, qkv + col(half), 3 * D, H, -half * H),
-                                 Opnd(CROM, t3, 2 * n, 2, 1), Opnd(RAM, ob + half, D, 1, 0), shift=sh, rnd=RHU))
+                                 Opnd(CROM, t3, 2 * n, 2, 1), Opnd(RAM, ob + half, D, 1, 0), shift=sh, rnd=RHU, clip=SAT))
                 if hd > half + n:
                     ins.append(Instr(f"b{b} rope{t}{hh} pass hi", S, hd - half - n, 1,
                                      Opnd(RAM, qkv + col(half + n), 3 * D, H, 0), imm(1 << hw["rope_f"]),
-                                     Opnd(RAM, ob + half + n, D, 1, 0), shift=sh, rnd=RHU))
+                                     Opnd(RAM, ob + half + n, D, 1, 0), shift=sh, rnd=RHU, clip=SAT))
         fr = hw["qrot_f"]
         att = buf(f"b{b}_attn", S, D)    # layout (s, h*hd + j)
         sc = buf(f"b{b}_sc", S, S)
@@ -267,11 +278,12 @@ def compile_program(prog: Program) -> Image:
         inv = buf(f"b{b}_inv", S, 1)
         pp = buf(f"b{b}_p", S, S)
         for hh in range(H):
+            stores[f"b{b} qk h{hh}"] = stores[f"b{b} /sqrt(hd) h{hh}"] = ("score", hw["score_f"])
             ins.append(Instr(f"b{b} qk h{hh}", S, S, hd, Opnd(RAM, qr + hh * hd, D, 0, 1),
                              Opnd(RAM, kr + hh * hd, 0, D, 1),
-                             Opnd(RAM, sc, S, 1, 0), tri_c=True, shift=2 * fr - hw["score_f"], rnd=RHU))
+                             Opnd(RAM, sc, S, 1, 0), tri_c=True, shift=2 * fr - hw["score_f"], rnd=RHU, clip=SAT))
             ins.append(Instr(f"b{b} /sqrt(hd) h{hh}", S, S, 1, Opnd(RAM, sc, S, 1, 0), imm(prog.invsqrt),
-                             Opnd(RAM, sc2, S, 1, 0), tri_c=True, shift=hw["invsqrt_f"], rnd=RHU))
+                             Opnd(RAM, sc2, S, 1, 0), tri_c=True, shift=hw["invsqrt_f"], rnd=RHU, clip=SAT))
             ins.append(Instr(f"b{b} max h{hh}", S, 1, S, Opnd(RAM, sc2, S, 0, 1), Opnd(), Opnd(RAM, mx, 1, 0, 0),
                              op=MAX, tri_k=True))
             ins.append(Instr(f"b{b} exp h{hh}", S, S, 1, Opnd(RAM, sc2, S, 1, 0), imm(1), Opnd(RAM, ee, S, 1, 0),
@@ -299,13 +311,13 @@ def compile_program(prog: Program) -> Image:
                              shift=fgd - Flin["f"], clip=clipF(Flin), lut=lut("gate", Flin["lo"])))
         go = buf(f"b{b}_gated", S, D)
         ins.append(Instr(f"b{b} gated", S, D, 1, Opnd(RAM, att, D, 1, 0), Opnd(RAM, gs, D, 1, 0),
-                         Opnd(RAM, go, D, 1, 0)))
+                         Opnd(RAM, go, D, 1, 0), clip=SAT))
         wo = buf(f"b{b}_wO", S, D)
         fwo = dense(f"b{b}_wO", f"b{b}_attn0_wO", go, D, S, Fa["f"] + Fsig["f"], wo)
         ins.append(Instr(f"b{b} attn post + res", S, D, 1, Opnd(RAM, wo, D, 1, 0), imm(1), Opnd(RAM, wo, D, 1, 0),
                          shift=fwo - Fa["f"], clip=clipF(Fa)))
         ins.append(Instr(f"b{b} res += attn", S, D, 1, Opnd(RAM, wo, D, 1, 0), imm(1 << (fres - Fa["f"])),
-                         Opnd(RAM, res, D, 1, 0), init=Opnd(RAM, res, D, 1, 0)))
+                         Opnd(RAM, res, D, 1, 0), init=Opnd(RAM, res, D, 1, 0), clip=SAT))
 
         nm = buf(f"b{b}_mlp_norm", S, D)
         rmsnorm(f"b{b}_mlp_norm", f"b{b}_mlp_norm", res, nm)
@@ -314,14 +326,17 @@ def compile_program(prog: Program) -> Image:
         ua = buf(f"b{b}_up_act", S, M)
         fua = act(f"b{b}_up_act", w12 + M, S, M, 2 * M, f12, ua)
         sw = buf(f"b{b}_swiglu", S, M)
+        fsw = min(f12 + fua, store_f.get(f"b{b}_swiglu", f12 + fua))
+        stores[f"b{b} swiglu"] = (f"b{b}_swiglu", fsw)
+        stores[f"b{b} res += attn"] = stores[f"b{b} res += mlp"] = ("res", fres)
         ins.append(Instr(f"b{b} swiglu", S, M, 1, Opnd(RAM, w12, 2 * M, 1, 0), Opnd(RAM, ua, M, 1, 0),
-                         Opnd(RAM, sw, M, 1, 0)))
+                         Opnd(RAM, sw, M, 1, 0), shift=f12 + fua - fsw, clip=SAT))
         w3 = buf(f"b{b}_w3", S, D)
-        f3 = dense(f"b{b}_w3", f"b{b}_w3", sw, M, S, f12 + fua, w3)
+        f3 = dense(f"b{b}_w3", f"b{b}_w3", sw, M, S, fsw, w3)
         ins.append(Instr(f"b{b} mlp post", S, D, 1, Opnd(RAM, w3, D, 1, 0), imm(1), Opnd(RAM, w3, D, 1, 0),
                          shift=f3 - Fa["f"], clip=clipF(Fa)))
         ins.append(Instr(f"b{b} res += mlp", S, D, 1, Opnd(RAM, w3, D, 1, 0), imm(1 << (fres - Fa["f"])),
-                         Opnd(RAM, res, D, 1, 0), init=Opnd(RAM, res, D, 1, 0)))
+                         Opnd(RAM, res, D, 1, 0), init=Opnd(RAM, res, D, 1, 0), clip=SAT))
 
     no = buf("out_norm", S, D)
     rmsnorm("out_norm", "out_norm", res, no)
@@ -340,7 +355,7 @@ def compile_program(prog: Program) -> Image:
     ram_words, bufs = _pack(ins, bufs, keep=("xin", "out"))
     return Image(ins, np.asarray(wrom.data, np.int64), np.asarray(crom.data, np.int64),
                  np.asarray(lrom.data, np.int64), ram_words, bufs["xin"][0], bufs["out"][0], L * P, h * P * Q,
-                 luts=luts, bufs=bufs)
+                 luts=luts, bufs=bufs, ram_bits=int(hw.get("ram_bits", 32)), stores=stores)
 
 
 def _pack(ins: list, bufs: dict, keep=()) -> tuple[int, dict]:
@@ -479,3 +494,43 @@ def check(prog: Program, x_codes: np.ndarray) -> dict:
                 crom_bits=bits(int(img.crom.min()), int(img.crom.max())),
                 lrom_bits=bits(int(img.lrom.min()), int(img.lrom.max())),
                 macs=int(sum(i.R * max(i.C, 1) * max(i.K, 1) for i in img.instrs)))
+
+
+def calibrate_ram(prog: Program, x_codes: np.ndarray, ram_bits: int = 16, headroom_bits: int = 2) -> dict:
+    """``HWFormats`` overrides that keep every unclipped RAM write within ``ram_bits``-bit words.
+
+    Runs the 32-bit program on ``x_codes (N, L*P)``, takes each stored value class's largest magnitude
+    (residual stream, rotated q/k, attention scores, every dense output, the SwiGLU product) and gives it
+    the most fractional bits that leave ``headroom_bits`` above it; the engine saturates beyond that.
+    Returns ``dict(ram_bits, tok_f, qrot_f, score_f, store_f)`` (re-``extract`` with them: the
+    forecast-query token is stored at ``tok_f``)."""
+    hw0 = {**prog.hw, "ram_bits": 32, "store_f": {}}
+    p32 = Program(cfg=prog.cfg, hw=hw0, q=prog.q, dense=prog.dense, gains=prog.gains, luts=prog.luts,
+                  token=prog.token, cos=prog.cos, sin=prog.sin, invsqrt=prog.invsqrt, mask=prog.mask)
+    img = compile_program(p32)
+    ranges: dict = {}
+    for i in range(0, len(x_codes), 256):
+        simulate(img, np.asarray(x_codes[i:i + 256]), ranges)
+    ibits: dict = {}        # value class -> integer bits incl. sign
+    for idx, ins in enumerate(img.instrs):
+        if ins.note not in img.stores or idx not in ranges:
+            continue
+        key, f = img.stores[ins.note]
+        lo, hi = ranges[idx]["out"]
+        ib = int(max(-lo, hi, 1)).bit_length() + 1 - f
+        ibits[key] = max(ibits.get(key, -64), ib)
+    allowed = {k: ram_bits - ib - headroom_bits for k, ib in ibits.items()}
+    Fa = p32.F("a")
+    for a, b in (("embed_output", "embed_residual"), ("head_output", "head_residual")):
+        allowed[a] = allowed[b] = min(allowed[a], allowed[b])      # requant_add stores one aligned operand
+    hw = HWFormats(**{k: v for k, v in prog.hw.items() if k in HWFormats.__dataclass_fields__})
+    over = dict(ram_bits=ram_bits,
+                tok_f=max(Fa["f"], min(hw.tok_f, allowed["res"])),       # residual update needs tok_f >= f(a)
+                qrot_f=min(hw.qrot_f, allowed["qrot"]), score_f=min(hw.score_f, allowed["score"]))
+    fy = {}
+    for note, (key, f) in img.stores.items():
+        if key not in ("res", "qrot", "score"):
+            fy[key] = f
+    over["store_f"] = {k: int(allowed[k]) for k, f in fy.items() if allowed[k] < f}
+    over["calib"] = dict(windows=int(len(x_codes)), headroom_bits=headroom_bits, int_bits=ibits)
+    return over

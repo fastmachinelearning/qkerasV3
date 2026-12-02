@@ -71,7 +71,7 @@ def write(img: Image, outdir: str, a_w: int = 32, b_w: int = 25, acc_w: int = 48
     os.makedirs(outdir, exist_ok=True)
     words = [w for i in img.instrs for w in encode(i)] + [0] * NFIELD          # R = 0: halt
     p = dict(
-        RAM_N=img.ram_words, RAM_AW=_bits_u(img.ram_words), RAM_W=32,
+        RAM_N=img.ram_words, RAM_AW=_bits_u(img.ram_words), RAM_W=getattr(img, "ram_bits", 32),
         W_N=max(len(img.wrom), 1), W_AW=_bits_u(max(len(img.wrom), 2)),
         W_W=max(_sbits(img.wrom.min(), img.wrom.max()), 2),
         C_N=max(len(img.crom), 1), C_AW=_bits_u(max(len(img.crom), 2)),
@@ -80,6 +80,14 @@ def write(img: Image, outdir: str, a_w: int = 32, b_w: int = 25, acc_w: int = 48
         L_W=max(_sbits(img.lrom.min(), img.lrom.max()), 2),
         I_N=len(words), I_AW=_bits_u(len(words)), A_W=a_w, B_W=b_w, ACC_W=acc_w,
         XIN_BASE=img.xin, OUT_BASE=img.out, IN_LEN=img.in_len, OUT_LEN=img.out_len, N_INSTR=len(img.instrs))
+    rw = p["RAM_W"]
+    if not 8 <= rw <= 32:
+        raise ValueError(f"RAM_W = {rw}: 8..32 supported")
+    # RAM words narrower than 32 bit are sign-extended on read (the program keeps every stored value in range)
+    p["RAM_DECL"] = f"reg [{rw - 1}:0] ram [0:RAM_N-1];"
+    p["PA_Q"] = "pa_r" if rw == 32 else f"{{{{{32 - rw}{{pa_r[{rw - 1}]}}}}, pa_r}}"
+    p["PB_Q"] = "pb_r" if rw == 32 else f"{{{{{32 - rw}{{pb_r[{rw - 1}]}}}}, pb_r}}"
+    p["WSLICE"] = f"[{rw - 1}:0]"
     _hex(os.path.join(outdir, "irom.mem"), words, 32)
     _hex(os.path.join(outdir, "wrom.mem"), img.wrom, p["W_W"])
     _hex(os.path.join(outdir, "crom.mem"), img.crom, p["C_W"])
@@ -104,7 +112,7 @@ module timestral_engine (
     input  wire [31:0] host_wdata,
     output wire [31:0] host_rdata
 );
-    localparam RAM_N = {RAM_N}, RAM_AW = {RAM_AW};
+    localparam RAM_N = {RAM_N}, RAM_AW = {RAM_AW}, RAM_W = {RAM_W};
     localparam W_N = {W_N}, W_AW = {W_AW}, W_W = {W_W};
     localparam C_N = {C_N}, C_AW = {C_AW}, C_W = {C_W};
     localparam L_N = {L_N}, L_AW = {L_AW}, L_W = {L_W};
@@ -112,7 +120,7 @@ module timestral_engine (
     localparam A_W = {A_W}, B_W = {B_W}, ACC_W = {ACC_W};
 
     // ------------------------------------------------------------------ memories
-    reg [31:0] ram [0:RAM_N-1];
+    {RAM_DECL}
     reg [W_W-1:0] wrom [0:W_N-1];
     reg [C_W-1:0] crom [0:C_N-1];
     reg [L_W-1:0] lrom [0:L_N-1];
@@ -127,16 +135,18 @@ module timestral_engine (
     reg  [RAM_AW-1:0] pa_addr, pb_addr;
     reg  pa_we;
     reg  [31:0] pa_wdata;
-    reg  [31:0] pa_q, pb_q;
+    reg  [RAM_W-1:0] pa_r, pb_r;
+    wire [31:0] pa_q = {PA_Q};
+    wire [31:0] pb_q = {PB_Q};
     wire [RAM_AW-1:0] pa_addr_m = busy ? pa_addr : host_addr;
     wire pa_we_m = busy ? pa_we : host_we;
     wire [31:0] pa_wdata_m = busy ? pa_wdata : host_wdata;
     wire [RAM_AW-1:0] pb_addr_m = busy ? pb_addr : host_addr;
     always @(posedge clk) begin
-        if (pa_we_m) ram[pa_addr_m] <= pa_wdata_m;
-        pa_q <= ram[pa_addr_m];
+        if (pa_we_m) ram[pa_addr_m] <= pa_wdata_m{WSLICE};
+        pa_r <= ram[pa_addr_m];
     end
-    always @(posedge clk) pb_q <= ram[pb_addr_m];
+    always @(posedge clk) pb_r <= ram[pb_addr_m];
     assign host_rdata = pb_q;
 
     reg [W_AW-1:0] w_addr;  reg [W_W-1:0] w_q;  always @(posedge clk) w_q <= wrom[w_addr];
