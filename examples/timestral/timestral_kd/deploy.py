@@ -108,20 +108,37 @@ def _template(given=None) -> Path | None:
     return None
 
 
-def calib_codes(prog, n: int = 512, seed: int = 7) -> np.ndarray:
-    """Input codes ``(n, ctx)`` of synthetic windows (all ``fm.synth`` families) for RAM-width calibration."""
+def generic_windows(n: int, length: int, seed: int = 7) -> np.ndarray:
+    """``(n, length)`` mixed test signals for RAM-width calibration when no data is given: random walks,
+    daily / weekly cycles, trends, spikes and noise at random scales and offsets."""
+    rng = np.random.default_rng(seed)
+    t = np.arange(length, dtype=np.float64)
+    x = np.zeros((n, length))
+    for i in range(n):
+        p = rng.choice([7, 12, 24, 48, 96, 168])
+        y = rng.normal(0, 1) * np.sin(2 * np.pi * t / p + rng.uniform(0, 2 * np.pi))
+        y += rng.uniform(0, 1) * np.cumsum(rng.normal(0, 0.3, length))
+        y += rng.normal(0, 0.02) * t + rng.normal(0, rng.uniform(0.01, 0.5), length)
+        if rng.uniform() < 0.3:
+            y[rng.integers(length, size=3)] += rng.normal(0, 5, 3)
+        x[i] = y * 10 ** rng.uniform(-2, 4) + rng.normal(0, 10 ** rng.uniform(-1, 4))
+    return x.astype(np.float32)
+
+
+def calib_codes(prog, x: np.ndarray | None = None, n: int = 512, seed: int = 7) -> np.ndarray:
+    """Input codes ``(n, ctx)`` for RAM-width calibration: raw windows ``x`` (rows of at least ctx steps,
+    the last ctx are used) if given, else :func:`generic_windows`."""
     from . import teacher as tch
-    from .fm import synth
     from .hw.fullmodel import program as pg
 
     T = int(prog.cfg["ctx_steps"])
-    x = synth.generate(n, T, seed=seed).astype(np.float32)
+    x = generic_windows(n, T, seed) if x is None else np.asarray(x, np.float32)[:, -T:]
     xs, _, _ = tch.student_frame(x[:, None, :], prog.cfg["patch_size"])
     return pg.quantize_input(xs, prog.hw)[:, 0]
 
 
 def build(run: str, out: Path, n_selftest: int = 2, verify: int = 0, hw=None, template=None,
-          seed: int = 2, sys_clk: float = 14e6, soc: dict | None = None) -> dict:
+          seed: int = 2, sys_clk: float = 14e6, soc: dict | None = None, calib: np.ndarray | None = None) -> dict:
     """Write the project; returns a summary dict."""
     from . import student as stu
     from . import train
@@ -129,18 +146,18 @@ def build(run: str, out: Path, n_selftest: int = 2, verify: int = 0, hw=None, te
     from .hw.fullmodel import program as pg
 
     run_dir = paths.student_dir(run)
-    if hw is None:          # a run may pin its hardware formats (foundation models: wider input)
+    if hw is None:          # a run may pin its hardware formats in metrics.json (e.g. a wider input word)
         mpath = run_dir / "metrics.json"
         hw_spec = json.loads(mpath.read_text()).get("hw") if mpath.exists() else None
         hw = pg.HWFormats(**hw_spec) if hw_spec else None
-    calib = None
+    calib_info = None
     if hw is not None and hw.ram_bits < 32 and not hw.store_f:
-        # narrow engine RAM: size the stored formats on synthetic windows, then extract with them
+        # narrow engine RAM: size the stored formats on calibration windows, then extract with them
         import dataclasses
 
         prog0, _ = pg.extract(str(run_dir), hw)
-        over = isa.calibrate_ram(prog0, calib_codes(prog0), hw.ram_bits)
-        calib = over.pop("calib")
+        over = isa.calibrate_ram(prog0, calib_codes(prog0, calib), hw.ram_bits)
+        calib_info = over.pop("calib")
         hw = dataclasses.replace(hw, **over)
     prog, model = pg.extract(str(run_dir), hw)
     img = isa.compile_program(prog)
@@ -153,7 +170,7 @@ def build(run: str, out: Path, n_selftest: int = 2, verify: int = 0, hw=None, te
 
     # self-test vectors from the test split (falls back to random scaled windows)
     meta = json.loads((run_dir / "config.json").read_text())
-    data = Path(meta["data"]) if meta.get("data") else None       # foundation-model runs have no bundle
+    data = Path(meta["data"]) if meta.get("data") else None       # runs trained without a data bundle
     if data is None or not data.is_file():
         data = paths.bundle(run_name(run).split("/")[0])
     if data.is_file():
@@ -198,9 +215,9 @@ def build(run: str, out: Path, n_selftest: int = 2, verify: int = 0, hw=None, te
     summary = dict(run=run, out=str(out), instructions=len(img.instrs), ram_words=img.ram_words,
                    variates=V, in_len=img.in_len, out_len=img.out_len, in_bits=in_bits, ram_bits=img.ram_bits,
                    selftest=N)
-    if calib is not None:
+    if calib_info is not None:
         summary["ram_formats"] = dict(tok_f=prog.hw["tok_f"], qrot_f=prog.hw["qrot_f"], score_f=prog.hw["score_f"],
-                                      store_f=prog.hw["store_f"], calib=calib)
+                                      store_f=prog.hw["store_f"], calib=calib_info)
     if verify:
         from .hw.fullmodel import engine_verify
         r = engine_verify.verify(img, codes.reshape(N * V, T)[:verify], str(out / "verify"), keep=False)
@@ -313,6 +330,8 @@ def main(argv=None):
     ap.add_argument("--ram-bits", type=int, default=None,
                     help="engine data-RAM word width (default: metrics.json 'hw', else 32); < 32 calibrates the "
                          "stored formats on synthetic windows and saturates beyond them")
+    ap.add_argument("--calib", type=Path, default=None,
+                    help="with --ram-bits < 32: .npy of raw calibration windows (n, >= ctx); default generic signals")
     ap.add_argument("--main-ram-kb", type=int, default=None, help="SoC main RAM (firmware) size in KiB (nn.json soc)")
     ap.add_argument("--sram-kb", type=int, default=None, help="SoC SRAM (stack / data) size in KiB (nn.json soc)")
     a = ap.parse_args(argv)
@@ -329,7 +348,8 @@ def main(argv=None):
     soc = {k: v * 1024 for k, v in (("main_ram_size", a.main_ram_kb), ("integrated_sram_size", a.sram_kb)) if v}
     mpath = paths.student_dir(a.run) / "metrics.json"
     soc = {**((json.loads(mpath.read_text()).get("soc") if mpath.exists() else None) or {}), **soc}
-    s = build(a.run, out, a.selftest, a.verify, hw=hw, template=a.template, seed=a.seed, soc=soc,
+    calib = np.load(a.calib) if a.calib else None
+    s = build(a.run, out, a.selftest, a.verify, hw=hw, template=a.template, seed=a.seed, soc=soc, calib=calib,
               sys_clk=a.sys_clk_mhz * 1e6)
     if a.studio_url:
         s["studio"] = upload(out, a.studio_url, f"timestral {name}")

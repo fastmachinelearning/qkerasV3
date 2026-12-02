@@ -165,3 +165,21 @@ def test_cli_train_then_export(tmp_path, monkeypatch):
     cli.main(["export", "toy/tiny"])
     exp = json.loads((tmp_path / "rtl" / "toy" / "tiny" / "export.json").read_text())
     assert len(exp["layers"]) > 0
+
+
+def test_range_clip_float_model():
+    """range_clip: the float model saturates its block outputs like the preset's ``a`` quantiser."""
+    import json as _json
+
+    from timestral_kd import paths
+    from timestral_kd import student as stu
+    base = _json.loads((paths.CONFIGS / "students" / "B_d16_L1_b3_ci_p70.json").read_text())["student"]
+    cfg0, cfg1 = stu.StudentConfig.from_dict(base), stu.StudentConfig.from_dict({**base, "range_clip": True})
+    m0, m1 = stu.build_student(cfg0, 1, "float"), stu.build_student(cfg1, 1, "float")
+    clips = [layer for layer in m1.layers if type(layer).__name__ == "Clip"]
+    assert {c.name for c in clips} == {"embed_post", "b0_attn0_post", "b0_mlp_post", "head_post"}
+    assert all(c.limit == stu.post_clip_limit("B3") == 8.0 for c in clips)
+    assert m0.count_params() == m1.count_params()
+    m1.set_weights(m0.get_weights())
+    x = np.random.default_rng(0).normal(size=(4, 1, cfg0.ctx_steps)).astype(np.float32) * 0.1
+    np.testing.assert_allclose(m0.predict(x, verbose=0), m1.predict(x, verbose=0), rtol=1e-5, atol=1e-5)

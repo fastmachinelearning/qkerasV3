@@ -203,3 +203,12 @@ def test_fixedpoint_rmsnorm_softmax_match_qkeras(preset):
         ref = np.asarray(sm(s)).reshape(20)
         got = fxp.to_value(fxp.softmax_ref(s.reshape(20), luts, p), fp_)
         assert np.abs(ref - got).max() <= 2.0 ** -fp_["f"] + 1e-9
+
+
+@pytest.mark.parametrize("name,changed,wbits", [("B3W4", {"w"}, 4), ("B3W6", {"w"}, 6), ("B3W6A11", {"w", "a"}, 6)])
+def test_wide_presets_only_change_weights_and_activations(name, changed, wbits):
+    diff = {k for k in P.PRESETS["B3"] if P.PRESETS["B3"][k] != P.PRESETS[name][k]}
+    assert diff == changed
+    assert P.bits_int(P.PRESETS[name]["w"])[0] == wbits and P.is_quantized(name)
+    if "a" in changed:
+        assert P.bits_int(P.PRESETS[name]["a"]) == (11, 3)

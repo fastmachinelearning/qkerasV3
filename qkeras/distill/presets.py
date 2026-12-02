@@ -61,8 +61,7 @@ PRESETS: dict[str, dict | None] = {
                prob="quantized_bits(6,1,keep_negative=0,alpha=1)"),
     # B3 with wider weights: every activation / norm / attention format is the B3 one (so the B3
     # sequential GateMate engine runs it unchanged; only its weight ROM is 1-3 bits wider).  For
-    # models trained on broad data (the timestral_kd foundation model), where 3-bit weights dominate
-    # the quantisation error.
+    # models trained on broad data (many datasets), where 3-bit weights dominate the quantisation error.
     "B3W4": None,
     "B3W6": None,
     # wide preset of the first Timestral PTQ / range-analysis scripts (gain = w, exp = prob,
@@ -79,9 +78,9 @@ PRESETS: dict[str, dict | None] = {
 
 PRESETS["B3W4"] = {**PRESETS["B3"], "w": "quantized_bits(4,1,alpha='auto_po2')"}
 PRESETS["B3W6"] = {**PRESETS["B3"], "w": "quantized_bits(6,1,alpha='auto_po2')"}
-# B3W6 with 11-bit activations (same 3 integer bits, 1/128 steps): for the larger foundation models the
-# 7-bit B3 activation grid dominates the quantisation error.  Engine data RAM words are 32 bit, so the
-# GateMate engine needs no extra memory for it.
+# B3W6 with 11-bit activations (same 3 integer bits, 1/128 steps): for larger models trained on broad data
+# the 7-bit B3 activation grid dominates the quantisation error.  Engine data RAM words are 32 bit (or 16 bit
+# with ``HWFormats.ram_bits``), so the GateMate engine needs no extra memory for it.
 PRESETS["B3W6A11"] = {**PRESETS["B3W6"], "a": "quantized_bits(11,3,alpha=1)"}
 
 def register_preset(name: str, roles: dict | None, overwrite: bool = False) -> None:

@@ -108,3 +108,46 @@ def test_run_windows_mismatch_count_and_plot(tiny, tmp_path):
     assert bad["mismatches"].tolist() == [1, 1, 1]
     fig = board.plot_forecasts(te["x"][:2], te["y"][:2], good["pred"][:2], cfg.knots, path=tmp_path / "f.png")
     assert (tmp_path / "f.png").stat().st_size > 0 and len(fig.axes) == 2 * good["pred"].shape[1]
+
+
+def _codes(prog, n=32):
+    from timestral_kd import deploy
+    from timestral_kd import teacher as tch
+    from timestral_kd.hw.fullmodel import program as pg
+    x = deploy.generic_windows(n, prog.cfg["ctx_steps"], seed=123)
+    xs, _, _ = tch.student_frame(x[:, None, :], prog.cfg["patch_size"])
+    return pg.quantize_input(xs, prog.hw)
+
+
+def test_deploy_wide_input_and_16bit_ram(tiny, tmp_path):
+    """--in-bits 16 / --ram-bits 16 / SoC memories: formats calibrated, program == simulator, RAM words fit."""
+    from timestral_kd import deploy
+    from timestral_kd.hw.fullmodel import isa
+    from timestral_kd.hw.fullmodel import program as pg
+    out = tmp_path / "r16"
+    s = deploy.main(["toy/tiny", "--out", str(out), "--selftest", "1", "--in-bits", "16", "--ram-bits", "16",
+                     "--main-ram-kb", "16", "--sram-kb", "4"])
+    assert s["in_bits"] == 16 and s["ram_bits"] == 16 and "ram_formats" in s
+    nn = json.loads((out / "nn.json").read_text())
+    assert nn["soc"] == {"cpu_variant": "minimal", "main_ram_size": 16384, "integrated_sram_size": 4096}
+    assert nn["mem"]["in_word_bits"] == 16 and "4 hex digits each" in (out / "README.md").read_text()
+    assert "reg [15:0] ram" in (out / "rtl" / "engine.v").read_text()
+    prog = pg.Program.load(str(out / "codec.npz"))
+    r = isa.check(prog, _codes(prog))
+    assert r["mismatches"] == 0 and r["ram_width"] <= 16
+    with pytest.raises(ValueError, match="int16_t"):
+        deploy.build("toy/tiny", tmp_path / "w20", n_selftest=1, hw=pg.HWFormats(in_bits=20))
+
+
+def test_deploy_reads_hw_pins_from_metrics(tiny, tmp_path):
+    import shutil
+
+    from timestral_kd import deploy, paths
+    run = tmp_path / "pinned"
+    shutil.copytree(paths.student_dir("toy/tiny"), run)
+    m = json.loads((run / "metrics.json").read_text())
+    (run / "metrics.json").write_text(json.dumps({**m, "hw": {"in_bits": 16}}))
+    s = deploy.build(str(run), tmp_path / "dep", n_selftest=1)
+    assert s["in_bits"] == 16 and s["ram_bits"] == 32
+    s32 = deploy.build("toy/tiny", tmp_path / "dep12", n_selftest=1)
+    assert s32["in_bits"] == 12 and "reg [31:0] ram" in (tmp_path / "dep12" / "rtl" / "engine.v").read_text()
