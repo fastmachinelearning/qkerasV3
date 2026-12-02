@@ -79,6 +79,10 @@ PRESETS: dict[str, dict | None] = {
 
 PRESETS["B3W4"] = {**PRESETS["B3"], "w": "quantized_bits(4,1,alpha='auto_po2')"}
 PRESETS["B3W6"] = {**PRESETS["B3"], "w": "quantized_bits(6,1,alpha='auto_po2')"}
+# B3W6 with 11-bit activations (same 3 integer bits, 1/128 steps): for the larger foundation models the
+# 7-bit B3 activation grid dominates the quantisation error.  Engine data RAM words are 32 bit, so the
+# GateMate engine needs no extra memory for it.
+PRESETS["B3W6A11"] = {**PRESETS["B3W6"], "a": "quantized_bits(11,3,alpha=1)"}
 
 def register_preset(name: str, roles: dict | None, overwrite: bool = False) -> None:
     """Add a preset (``roles`` may be partial; ``None`` = float)."""
