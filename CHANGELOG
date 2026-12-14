@@ -2,8 +2,8 @@ v0.5, 2019/07 -- Initial release.
 v0.6, 2020/03 -- Support tensorflow 2.0, tf.keras and python3.
 v0.7, 2020/03 -- Enhancemence of binary and ternary quantization.
 v1.1.x, 2026/05 -- Move to keras3.
-v1.3.0, unreleased -- Keras 3 native pruning (qkeras.pruning) for all backends; drop tensorflow-model-optimization.
-                      qkeras.export: QONNX exporter and bit-exact LiteRT (.tflite) exporter (+ approximate int8 mode),
+v1.3.0, 2026/11 -- Keras 3 native pruning (qkeras.pruning) for all backends; drop tensorflow-model-optimization.
+v1.4.0, unreleased -- qkeras.export: QONNX exporter and bit-exact LiteRT (.tflite) exporter (+ approximate int8 mode),
                       per-layer exactness certificate and `qkeras-export` CLI. qkeras.zoo: quantized mobile/edge models
                       (MLPerf Tiny VWW/KWS/IC/AD, MobileNetV2, HAR Conv1D, digits).
-                      Fix QConv1D(padding="causal") (crashed) and QBatchNormalization on the JAX/PyTorch backends.
+                      Fix QConv1D(padding="causal") (crashed since keras 3.16) and QBatchNormalization on the JAX/PyTorch backends.
