@@ -3553,6 +3553,18 @@ def get_quantizer(identifier):
     if identifier is None:
         return None
     if isinstance(identifier, dict):
+        # Keras 3's deserializer ignores the legacy `module_objects` argument, so
+        # plain functions defined here (hard_sigmoid, binary_tanh, ...) that were
+        # serialized from this module must be resolved explicitly. Only do this
+        # for objects that came from qkeras.quantizers, so that e.g. Keras' own
+        # (different) hard_sigmoid is never shadowed.
+        if identifier.get("class_name") == "function" and identifier.get(
+            "module", __name__
+        ) in (__name__, "qkeras.quantizers"):
+            name = identifier.get("config")
+            fn = globals().get(name) if isinstance(name, str) else None
+            if callable(fn) and not isinstance(fn, type):
+                return fn
         return utils.deserialize_keras_object(
             identifier, module_objects=globals(), printable_module_name="quantizer"
         )
