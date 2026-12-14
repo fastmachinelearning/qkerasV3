@@ -186,11 +186,17 @@ class QConv1D(PrunableLayerMixin, layers.Conv1D):
         else:
             quantized_kernel = self._apply_pruning("kernel", self.kernel)
 
+        padding = self.padding
+        if padding == "causal":
+            # keras.ops.conv has no "causal" mode; pad like keras.layers.Conv1D.
+            inputs = keras.ops.pad(inputs, self._compute_causal_padding())
+            padding = "valid"
+
         outputs = keras.ops.conv(
             inputs,
             quantized_kernel,
             strides=self.strides[0],
-            padding=self.padding,
+            padding=padding,
             data_format=self.data_format,
             dilation_rate=self.dilation_rate[0],
         )
