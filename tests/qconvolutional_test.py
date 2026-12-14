@@ -493,3 +493,24 @@ def test_qconv2d_groups_works():
 
 if __name__ == "__main__":
     pytest.main([__file__])
+
+
+@pytest.mark.parametrize("dilation", [1, 2])
+def test_qconv1d_causal_padding(dilation):
+    """QConv1D(padding="causal") must match keras.layers.Conv1D."""
+    keras.utils.set_random_seed(0)
+    x = np.random.default_rng(0).normal(size=(2, 16, 3)).astype("float32")
+    qconv = QConv1D(4, 3, padding="causal", dilation_rate=dilation)
+    conv = keras.layers.Conv1D(4, 3, padding="causal", dilation_rate=dilation)
+    y_q = qconv(x)
+    conv(x)
+    conv.set_weights(qconv.get_weights())
+    assert y_q.shape == (2, 16, 4)
+    assert_allclose(
+        keras.ops.convert_to_numpy(y_q), keras.ops.convert_to_numpy(conv(x)), rtol=1e-6
+    )
+    # output at t must not depend on inputs after t
+    x2 = x.copy()
+    x2[:, 10:] += 1.0
+    y2 = keras.ops.convert_to_numpy(qconv(x2))
+    assert_allclose(y2[:, :10], keras.ops.convert_to_numpy(y_q)[:, :10], rtol=1e-6)

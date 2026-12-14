@@ -248,6 +248,8 @@ The following matrix tracks multi-backend framework support for quantization act
 
    tutorials
    pruning
+   export
+   zoo
 
 .. toctree::
    :maxdepth: 2

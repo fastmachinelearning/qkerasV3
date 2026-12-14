@@ -191,7 +191,7 @@ class QBatchNormalization(layers.BatchNormalization):
         # Broadcasting only necessary for single-axis batch norm where the axis is
         # not the last dimension
         broadcast_shape = [1] * ndims
-        broadcast_shape[axis[0]] = input_shape.dims[axis[0]].value
+        broadcast_shape[axis[0]] = input_shape[axis[0]]
 
         def _broadcast(v):
             if (

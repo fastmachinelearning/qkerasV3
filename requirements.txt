@@ -17,3 +17,7 @@ ruff
 tensorflow_datasets
 jax
 torch
+onnx<1.21
+onnxruntime
+qonnx
+ai-edge-litert
