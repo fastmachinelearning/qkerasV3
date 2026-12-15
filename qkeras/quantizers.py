@@ -2513,8 +2513,8 @@ class quantized_relu(base_quantizer.BaseQuantizer):  # pylint: disable=invalid-n
 
         non_sign_bits = self.bits - (self.negative_slope != 0.0)
         x = Kops.cast(x, dtype="float32")
-        m = Kops.cast(knp.power(2, non_sign_bits), dtype="float32")
-        m_i = Kops.cast(knp.power(2, self.integer), dtype="float32")
+        m = Kops.cast(knp.power(2.0, non_sign_bits), dtype="float32")
+        m_i = Kops.cast(knp.power(2.0, self.integer), dtype="float32")
 
         # is_quantized_clip has precedence over relu_upper_bound for backward
         # compatibility.
@@ -3553,17 +3553,18 @@ def get_quantizer(identifier):
     if identifier is None:
         return None
     if isinstance(identifier, dict):
-        # Keras 3's deserializer ignores the legacy `module_objects` argument, so
-        # plain functions defined here (hard_sigmoid, binary_tanh, ...) that were
-        # serialized from this module must be resolved explicitly. Only do this
-        # for objects that came from qkeras.quantizers, so that e.g. Keras' own
-        # (different) hard_sigmoid is never shadowed.
-        if identifier.get("class_name") == "function" and identifier.get(
-            "module", __name__
-        ) in (__name__, "qkeras.quantizers"):
-            name = identifier.get("config")
-            fn = globals().get(name) if isinstance(name, str) else None
-            if callable(fn) and not isinstance(fn, type):
+        # Plain qkeras functions (e.g. hard_sigmoid used as recurrent_activation)
+        # are serialized by Keras 3 as
+        #   {"module": "qkeras.quantizers", "class_name": "function",
+        #    "config": "hard_sigmoid", ...}.
+        # Keras 3 no longer imports non-Keras modules while deserializing and
+        # ignores `module_objects`, so resolve these from this module directly.
+        if (
+            identifier.get("class_name") == "function"
+            and identifier.get("module") == __name__
+        ):
+            fn = globals().get(identifier.get("config"))
+            if callable(fn):
                 return fn
         return utils.deserialize_keras_object(
             identifier, module_objects=globals(), printable_module_name="quantizer"
