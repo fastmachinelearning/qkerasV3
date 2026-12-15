@@ -3553,6 +3553,19 @@ def get_quantizer(identifier):
     if identifier is None:
         return None
     if isinstance(identifier, dict):
+        # Plain qkeras functions (e.g. hard_sigmoid used as recurrent_activation)
+        # are serialized by Keras 3 as
+        #   {"module": "qkeras.quantizers", "class_name": "function",
+        #    "config": "hard_sigmoid", ...}.
+        # Keras 3 no longer imports non-Keras modules while deserializing and
+        # ignores `module_objects`, so resolve these from this module directly.
+        if (
+            identifier.get("class_name") == "function"
+            and identifier.get("module") == __name__
+        ):
+            fn = globals().get(identifier.get("config"))
+            if callable(fn):
+                return fn
         return utils.deserialize_keras_object(
             identifier, module_objects=globals(), printable_module_name="quantizer"
         )
