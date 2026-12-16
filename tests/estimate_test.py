@@ -2,7 +2,6 @@
 
 import keras
 import numpy as np
-import pytest
 from keras import layers
 
 from qkeras import QActivation, QConv2D, QDense
@@ -14,13 +13,27 @@ from qkeras.estimate import (
 )
 
 
+def _np(x):
+    """Tensor/variable -> numpy on every backend (np.array() fails on torch
+    tensors that require grad)."""
+    return keras.ops.convert_to_numpy(x)
+
+
 def _model():
     inputs = layers.Input((6,))
-    x = QDense(4, kernel_quantizer="quantized_bits(4,0,1)",
-               bias_quantizer="quantized_bits(4,0,1)", name="d1")(inputs)
+    x = QDense(
+        4,
+        kernel_quantizer="quantized_bits(4,0,1)",
+        bias_quantizer="quantized_bits(4,0,1)",
+        name="d1",
+    )(inputs)
     x = QActivation("quantized_relu(4)", name="a1")(x)
-    x = QDense(2, kernel_quantizer="quantized_bits(4,0,1)",
-               bias_quantizer="quantized_bits(4,0,1)", name="d2")(x)
+    x = QDense(
+        2,
+        kernel_quantizer="quantized_bits(4,0,1)",
+        bias_quantizer="quantized_bits(4,0,1)",
+        name="d2",
+    )(x)
     return keras.Model(inputs, x)
 
 
@@ -57,23 +70,34 @@ def test_analyze_accumulator_from_sample_matches_explicit_ranges():
     probe = keras.Model(
         model.inputs, [model.get_layer("d1").input, model.get_layer("d2").input]
     )
-    in_d1, in_d2 = (np.array(t) for t in probe(x))
+    in_d1, in_d2 = (_np(t) for t in probe(x))
     explicit = analyze_accumulator(
         model,
-        {"d1": (float(in_d1.min()), float(in_d1.max())),
-         "d2": (float(in_d2.min()), float(in_d2.max()))},
+        {
+            "d1": (float(in_d1.min()), float(in_d1.max())),
+            "d2": (float(in_d2.min()), float(in_d2.max())),
+        },
     )
     assert from_sample == explicit
 
 
 def test_extract_model_operations_counts_macs():
     inputs = layers.Input((8, 8, 3))
-    x = QConv2D(4, 3, kernel_quantizer="quantized_bits(4,0,1)",
-                bias_quantizer="quantized_bits(4,0,1)", name="conv")(inputs)
+    x = QConv2D(
+        4,
+        3,
+        kernel_quantizer="quantized_bits(4,0,1)",
+        bias_quantizer="quantized_bits(4,0,1)",
+        name="conv",
+    )(inputs)
     x = QActivation("quantized_relu(4)")(x)
     x = layers.Flatten()(x)
-    x = QDense(2, kernel_quantizer="quantized_bits(4,0,1)",
-               bias_quantizer="quantized_bits(4,0,1)", name="dense")(x)
+    x = QDense(
+        2,
+        kernel_quantizer="quantized_bits(4,0,1)",
+        bias_quantizer="quantized_bits(4,0,1)",
+        name="dense",
+    )(x)
     model = keras.Model(inputs, x)
 
     ops = extract_model_operations(model)

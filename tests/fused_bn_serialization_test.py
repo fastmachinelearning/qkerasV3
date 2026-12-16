@@ -14,6 +14,13 @@ from numpy.testing import assert_allclose
 
 from qkeras import QConv2DBatchnorm, QDenseBatchnorm, QDepthwiseConv2DBatchnorm
 
+
+def _np(x):
+    """Tensor/variable -> numpy on every backend (np.array() fails on torch
+    tensors that require grad)."""
+    return keras.ops.convert_to_numpy(x)
+
+
 CASES = [
     pytest.param(
         QDenseBatchnorm,
@@ -65,12 +72,16 @@ def test_save_load_keras_format(cls, shape, kwargs, tmp_path):
     model.save(path)
     loaded = keras.models.load_model(path)
 
-    assert_allclose(loaded.predict(x, verbose=0), model.predict(x, verbose=0), rtol=1e-6)
+    assert_allclose(
+        loaded.predict(x, verbose=0), model.predict(x, verbose=0), rtol=1e-6
+    )
     before = model.get_layer("fused")
     after = loaded.get_layer("fused")
-    assert int(np.array(after._iteration)) == int(np.array(before._iteration)) > 0
-    for w_before, w_after in zip(before.get_folded_weights(), after.get_folded_weights()):
-        assert_allclose(np.array(w_after), np.array(w_before), rtol=1e-6)
+    assert int(_np(after._iteration)) == int(_np(before._iteration)) > 0
+    for w_before, w_after in zip(
+        before.get_folded_weights(), after.get_folded_weights()
+    ):
+        assert_allclose(_np(w_after), _np(w_before), rtol=1e-6)
 
 
 def test_depthwise_loads_files_with_legacy_iteration_key():
@@ -85,11 +96,11 @@ def test_depthwise_loads_files_with_legacy_iteration_key():
 
     store = {}
     keras.layers.Layer.save_own_variables(layer, store)  # "0", "1", "2"
-    store["iteration"] = np.array(layer._iteration)  # what old versions added
+    store["iteration"] = _np(layer._iteration)  # what old versions added
 
     inputs = layers.Input(shape)
     fresh = cls(name="fused", bias_quantizer="quantized_bits(8,3,1)", **kwargs)
     keras.Model(inputs, fresh(inputs))
     fresh.load_own_variables(store)
-    assert int(np.array(fresh._iteration)) == int(np.array(layer._iteration))
-    assert_allclose(np.array(fresh.depthwise_kernel), np.array(layer.depthwise_kernel))
+    assert int(_np(fresh._iteration)) == int(_np(layer._iteration))
+    assert_allclose(_np(fresh.depthwise_kernel), _np(layer.depthwise_kernel))

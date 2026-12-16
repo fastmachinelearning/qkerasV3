@@ -4,11 +4,19 @@ qkeras stores quantizers in configs and in qtools/print_qstats output as
 strings, so `get_quantizer(str(q))` has to reproduce the same quantizer.
 """
 
+import keras
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
 from qkeras.quantizers import get_quantizer
+
+
+def _np(x):
+    """Tensor/variable -> numpy on every backend (np.array() fails on torch
+    tensors that require grad)."""
+    return keras.ops.convert_to_numpy(x)
+
 
 DETERMINISTIC = [
     "quantized_bits(4,0,1)",
@@ -51,7 +59,7 @@ def test_str_round_trip_gives_same_values(spec):
     assert str(q2) == text
 
     x = np.linspace(-4.0, 4.0, 81).astype("float32").reshape(9, 9)
-    assert_allclose(np.array(q2(x)), np.array(q(x)), rtol=1e-6, atol=1e-6)
+    assert_allclose(_np(q2(x)), _np(q(x)), rtol=1e-6, atol=1e-6)
 
 
 @pytest.mark.parametrize("spec", STOCHASTIC)
@@ -65,4 +73,6 @@ def test_str_round_trip_stochastic(spec):
 
 def test_quantized_hswish_str():
     """Regression: __str__ asserted that a string was an int and always failed."""
-    assert str(get_quantizer("quantized_hswish(4,0)")).startswith("quantized_hswish(4,0")
+    assert str(get_quantizer("quantized_hswish(4,0)")).startswith(
+        "quantized_hswish(4,0"
+    )

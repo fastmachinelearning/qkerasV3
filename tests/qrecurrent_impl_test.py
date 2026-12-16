@@ -11,6 +11,13 @@ from numpy.testing import assert_allclose
 
 from qkeras import QGRU, QLSTM
 
+
+def _np(x):
+    """Tensor/variable -> numpy on every backend (np.array() fails on torch
+    tensors that require grad)."""
+    return keras.ops.convert_to_numpy(x)
+
+
 QUANT = dict(
     kernel_quantizer="quantized_bits(4,0,1)",
     recurrent_quantizer="quantized_bits(4,0,1)",
@@ -24,7 +31,7 @@ def _run(layer, x, weights=None):
     model = keras.Model(inputs, layer(inputs))
     if weights is not None:
         layer.set_weights(weights)
-    return np.array(model(x)), layer.get_weights()
+    return _np(model(x)), layer.get_weights()
 
 
 @pytest.mark.parametrize("reset_after", [False, True])
@@ -58,7 +65,5 @@ def test_unquantized_qgru_matches_keras_gru(reset_after):
 
     y_ref, weights = _run(keras.layers.GRU(implementation=2, **kw), x)
     for impl in (1, 2):
-        y_q, _ = _run(
-            QGRU(implementation=impl, activation="tanh", **kw), x, weights
-        )
+        y_q, _ = _run(QGRU(implementation=impl, activation="tanh", **kw), x, weights)
         assert_allclose(y_q, y_ref, rtol=1e-5, atol=1e-6)
