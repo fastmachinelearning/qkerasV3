@@ -3,7 +3,7 @@
 [![Build Documentation](https://github.com/fastmachinelearning/qkerasV3/actions/workflows/docs.yml/badge.svg?branch=main)](https://github.com/fastmachinelearning/qkerasV3/actions/workflows/docs.yml)
 [![Build and Test Software](https://github.com/fastmachinelearning/qkerasV3/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fastmachinelearning/qkerasV3/actions/workflows/ci.yml)
 [![Readthedocs](https://app.readthedocs.org/projects/qkerasv3/badge/?version=latest)](https://qkerasv3.readthedocs.io/)
-[![codecov](https://codecov.io/gh/fastmachinelearning/qkerasV3/graph/badge.svg)](https://codecov.io/gh/fastmachinelearning/qkerasV3)
+[![Coverage](https://raw.githubusercontent.com/fastmachinelearning/qkerasV3/python-coverage-comment-action-data/badge.svg)](https://github.com/fastmachinelearning/qkerasV3/tree/python-coverage-comment-action-data)
 
 <img src="docs/source/images/logo.svg" alt="QKerasV3 Logo" width="620">
 
