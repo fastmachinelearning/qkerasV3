@@ -168,8 +168,6 @@ LAYER_IDS = [
 
 @pytest.mark.parametrize("make,shape,names", LAYER_CASES, ids=LAYER_IDS)
 def test_layer_masks_and_forward(make, shape, names, request):
-    if keras.backend.backend() == "torch" and "QDenseBatchnorm" in request.node.name:
-        pytest.xfail("QDenseBatchnorm is broken on torch independently of pruning")
     x = np.random.default_rng(1).normal(size=shape).astype("float32")
 
     plain = make(None)

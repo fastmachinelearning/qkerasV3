@@ -113,5 +113,9 @@ def test_qoctave_low_to_low_uses_pointwise_quantizer():
     sep = [l for l in model.layers if isinstance(l, QSeparableConv2D)]
     assert any(l.name.endswith("_c_l_to_l") for l in sep)
     for layer in sep:
-        assert str(layer.pointwise_quantizer_internal).startswith("quantized_bits(6,2,1")
-        assert str(layer.depthwise_quantizer_internal).startswith("quantized_bits(4,0,1")
+        assert str(layer.pointwise_quantizer_internal).startswith(
+            "quantized_bits(6,2,1"
+        )
+        assert str(layer.depthwise_quantizer_internal).startswith(
+            "quantized_bits(4,0,1"
+        )

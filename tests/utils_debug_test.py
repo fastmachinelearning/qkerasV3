@@ -12,13 +12,27 @@ import qkeras.utils as qutils
 from qkeras import QActivation, QDense
 
 
+def _np(x):
+    """Tensor/variable -> numpy on every backend (np.array() fails on torch
+    tensors that require grad)."""
+    return keras.ops.convert_to_numpy(x)
+
+
 def _model():
     inputs = layers.Input((6,))
-    x = QDense(4, kernel_quantizer="quantized_bits(4,0,1)",
-               bias_quantizer="quantized_bits(4,0,1)", name="d1")(inputs)
+    x = QDense(
+        4,
+        kernel_quantizer="quantized_bits(4,0,1)",
+        bias_quantizer="quantized_bits(4,0,1)",
+        name="d1",
+    )(inputs)
     x = QActivation("quantized_relu(4)", name="a1")(x)
-    x = QDense(2, kernel_quantizer="quantized_bits(4,0,1)",
-               bias_quantizer="quantized_bits(4,0,1)", name="d2")(x)
+    x = QDense(
+        2,
+        kernel_quantizer="quantized_bits(4,0,1)",
+        bias_quantizer="quantized_bits(4,0,1)",
+        name="d2",
+    )(x)
     return keras.Model(inputs, x)
 
 
@@ -60,7 +74,7 @@ def test_quantized_model_dump_writes_outputs(tmp_path, layers_to_dump):
     for name in layers_to_dump:
         dumped = np.fromfile(os.path.join(out_dir, f"{name}.bin"), dtype=np.float32)
         expected = keras.Model(model.inputs, model.get_layer(name).output)(X)
-        np.testing.assert_allclose(dumped, np.array(expected).ravel(), rtol=1e-6)
+        np.testing.assert_allclose(dumped, _np(expected).ravel(), rtol=1e-6)
 
 
 def test_print_model_sparsity(capsys):

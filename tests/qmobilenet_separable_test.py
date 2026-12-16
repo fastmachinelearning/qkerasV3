@@ -9,6 +9,12 @@ from qkeras import QActivation
 from qkeras.qconvolutional import QMobileNetSeparableConv2D
 
 
+def _np(x):
+    """Tensor/variable -> numpy on every backend (np.array() fails on torch
+    tensors that require grad)."""
+    return keras.ops.convert_to_numpy(x)
+
+
 @pytest.mark.parametrize("padding,expected_hw", [("valid", 6), ("same", 8)])
 def test_qmobilenet_separable_shapes_and_training(padding, expected_hw):
     inputs = layers.Input((8, 8, 3))
@@ -28,10 +34,10 @@ def test_qmobilenet_separable_shapes_and_training(padding, expected_hw):
     x = np.random.default_rng(0).uniform(size=(4, 8, 8, 3)).astype("float32")
     y = model(x)
     assert tuple(y.shape) == (4, expected_hw, expected_hw, 4)
-    assert np.all(np.array(y) >= 0)  # quantized_relu output
+    assert np.all(_np(y) >= 0)  # quantized_relu output
 
     model.compile(optimizer="adam", loss="mse")
-    history = model.fit(x, np.zeros_like(np.array(y)), epochs=1, verbose=0)
+    history = model.fit(x, np.zeros_like(_np(y)), epochs=1, verbose=0)
     assert np.isfinite(history.history["loss"][0])
 
 

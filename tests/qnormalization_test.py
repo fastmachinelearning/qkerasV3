@@ -11,6 +11,12 @@ from numpy.testing import assert_allclose
 from qkeras import QBatchNormalization
 
 
+def _np(x):
+    """Tensor/variable -> numpy on every backend (np.array() fails on torch
+    tensors that require grad)."""
+    return keras.ops.convert_to_numpy(x)
+
+
 def _model(**kwargs):
     inputs = layers.Input((6,))
     outputs = QBatchNormalization(name="qbn", **kwargs)(inputs)
@@ -51,18 +57,19 @@ def test_unquantized_matches_keras_batchnorm(shape, axis):
 
     for training in (True, False):
         assert_allclose(
-            qbn(x, training=training), ref(x, training=training), rtol=1e-5, atol=1e-5
+            _np(qbn(x, training=training)),
+            _np(ref(x, training=training)),
+            rtol=1e-5,
+            atol=1e-5,
         )
-    assert_allclose(np.array(qbn.moving_mean), np.array(ref.moving_mean), rtol=1e-5)
-    assert_allclose(
-        np.array(qbn.moving_variance), np.array(ref.moving_variance), rtol=1e-5
-    )
+    assert_allclose(_np(qbn.moving_mean), _np(ref.moving_mean), rtol=1e-5)
+    assert_allclose(_np(qbn.moving_variance), _np(ref.moving_variance), rtol=1e-5)
 
 
 def test_training_normalizes_and_updates_moving_stats():
     x = _data()
     model = _model(momentum=0.0, **NO_QUANT)
-    y = np.array(model(x, training=True))
+    y = _np(model(x, training=True))
 
     # batch statistics are used in training mode
     assert_allclose(y.mean(axis=0), 0.0, atol=1e-4)
@@ -70,8 +77,8 @@ def test_training_normalizes_and_updates_moving_stats():
 
     # with momentum=0 the moving statistics become the batch statistics
     layer = model.get_layer("qbn")
-    assert_allclose(np.array(layer.moving_mean), x.mean(axis=0), rtol=1e-4)
-    assert_allclose(np.array(layer.moving_variance), x.var(axis=0), rtol=1e-3)
+    assert_allclose(_np(layer.moving_mean), x.mean(axis=0), rtol=1e-4)
+    assert_allclose(_np(layer.moving_variance), x.var(axis=0), rtol=1e-3)
 
 
 def test_inference_uses_quantized_parameters():
@@ -87,12 +94,12 @@ def test_inference_uses_quantized_parameters():
             np.full(6, 3.0, "float32"),  # moving_variance
         ]
     )
-    y = np.array(model(x, training=False))
+    y = _np(model(x, training=False))
 
-    gamma = np.array(layer.gamma_quantizer_internal(layer.gamma))
-    beta = np.array(layer.beta_quantizer_internal(layer.beta))
-    mean = np.array(layer.mean_quantizer_internal(layer.moving_mean))
-    var = np.array(layer.variance_quantizer_internal(layer.moving_variance))
+    gamma = _np(layer.gamma_quantizer_internal(layer.gamma))
+    beta = _np(layer.beta_quantizer_internal(layer.beta))
+    mean = _np(layer.mean_quantizer_internal(layer.moving_mean))
+    var = _np(layer.variance_quantizer_internal(layer.moving_variance))
     expected = gamma * (x - mean) / np.sqrt(var + layer.epsilon) + beta
     assert_allclose(y, expected, rtol=1e-5, atol=1e-5)
 
@@ -129,4 +136,6 @@ def test_config_round_trip_and_save_load(tmp_path):
     path = os.path.join(tmp_path, "qbn.keras")
     model.save(path)
     loaded = keras.models.load_model(path)
-    assert_allclose(loaded(x, training=False), model(x, training=False), rtol=1e-6)
+    assert_allclose(
+        _np(loaded(x, training=False)), _np(model(x, training=False)), rtol=1e-6
+    )

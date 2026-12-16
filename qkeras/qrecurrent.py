@@ -632,7 +632,11 @@ class QGRUCell(layers.GRUCell):
                 self.bias_quantizer_internal(self.bias) if self.bias_quantizer else self.bias
             )
             if self.reset_after:
-                input_bias, recurrent_bias = ops.unstack(quantized_bias)
+                # without a bias quantizer this is the raw Variable, which
+                # ops.unstack cannot take on the torch backend
+                input_bias, recurrent_bias = ops.unstack(
+                    ops.convert_to_tensor(quantized_bias)
+                )
             else:
                 input_bias, recurrent_bias = quantized_bias, None
         else:

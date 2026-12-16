@@ -218,6 +218,10 @@ class QDenseBatchnorm(QDense):
         axes = self.batchnorm.axis
         if isinstance(axes, int):
             axes = [axes]
+        # Keras 3 keeps the BN axis as given (default -1); normalize it, or the
+        # channel axis is not excluded and the batch moments are taken over all
+        # axes (one scalar mean/variance instead of one per channel).
+        axes = [a % ndims for a in axes]
 
         reduction_axes = [i for i in range(ndims) if i not in axes]
         keep_dims = len(axes) > 1
