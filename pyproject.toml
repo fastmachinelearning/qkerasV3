@@ -30,11 +30,6 @@ dependencies = [
     "tensorflow",
 ]
 
-[project.optional-dependencies]
-jax = ["jax"]
-torch = ["torch"]
-dev = ["pytest", "pytest-cov", "ruff", "hls4ml"]
-
 classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
@@ -46,6 +41,11 @@ classifiers = [
     "License :: OSI Approved :: Apache Software License",
     "Operating System :: OS Independent",
 ]
+
+[project.optional-dependencies]
+jax = ["jax"]
+torch = ["torch"]
+dev = ["pytest", "pytest-cov", "ruff", "hls4ml"]
 
 [project.urls]
 Homepage = "https://qkerasv3.readthedocs.io/en/latest/index.html"
