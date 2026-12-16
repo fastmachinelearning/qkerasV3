@@ -17,13 +17,27 @@
 
 # set default backend
 import os
+
 os.environ.setdefault("KERAS_BACKEND", "tensorflow")
 
 # We use wildcard import for convenience at this moment, which will be later
 # refactored and removed.
 
+# The wildcard imports above re-export `keras.utils` under the name `utils`,
+# which shadows the qkeras.utils submodule (so `import qkeras.utils as u` and
+# `from qkeras import utils` returned keras.utils). Rebind it explicitly.
+import importlib as _importlib  # noqa: E402  pylint: disable=wrong-import-position
+
 from .b2t import *  # pylint: disable=wildcard-import
 from .estimate import *  # pylint: disable=wildcard-import
+from .pruning import (  # noqa: F401
+    ConstantSparsity,
+    MagnitudePruner,
+    PolynomialDecay,
+    UpdatePruningStep,
+    prune_low_magnitude,
+    strip_pruning,
+)
 from .qconv2d_batchnorm import QConv2DBatchnorm
 from .qconvolutional import *  # pylint: disable=wildcard-import
 from .qdense_batchnorm import QDenseBatchnorm
@@ -34,33 +48,20 @@ from .qmac import *  # pylint: disable=wildcard-import
 from .qnormalization import *  # pylint: disable=wildcard-import
 from .qoctave import *  # pylint: disable=wildcard-import
 from .qpooling import *  # pylint: disable=wildcard-import
-from .pruning import (  # noqa: F401
-    ConstantSparsity,
-    MagnitudePruner,
-    PolynomialDecay,
-    UpdatePruningStep,
-    prune_low_magnitude,
-    strip_pruning,
-)
 from .qrecurrent import *  # pylint: disable=wildcard-import
 from .qseparable_conv2d_transpose import QSeparableConv2DTranspose
+
+# from .qtools.run_qtools import QTools
+# from .qtools.settings import cfg
+from .quantizers import *  # pylint: disable=wildcard-import
 from .range_analysis import (
     RangeAnalysisCallback,
     analyze_ranges,
     optimize_bitwidths,
     random_calibration_data,
 )
-
-# from .qtools.run_qtools import QTools
-# from .qtools.settings import cfg
-from .quantizers import *  # pylint: disable=wildcard-import
 from .registry import *  # pylint: disable=wildcard-import
 from .safe_eval import *  # pylint: disable=wildcard-import
-
-# The wildcard imports above re-export `keras.utils` under the name `utils`,
-# which shadows the qkeras.utils submodule (so `import qkeras.utils as u` and
-# `from qkeras import utils` returned keras.utils). Rebind it explicitly.
-import importlib as _importlib  # noqa: E402  pylint: disable=wrong-import-position
 
 utils = _importlib.import_module(".utils", __name__)
 

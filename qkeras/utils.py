@@ -27,6 +27,7 @@ import six
 from keras import KerasTensor, Model, layers, models, optimizers
 from keras import ops as Kops
 
+from .pruning import ConstantSparsity, MagnitudePruner, PolynomialDecay
 from .qconv2d_batchnorm import QConv2DBatchnorm
 from .qconvolutional import (
     QConv1D,
@@ -42,7 +43,6 @@ from .qdepthwiseconv2d_batchnorm import QDepthwiseConv2DBatchnorm
 from .qlayers import Clip, QActivation, QAdaptiveActivation, QDense, QInitializer
 from .qmac import QScaleShift
 from .qnormalization import QBatchNormalization
-from .pruning import ConstantSparsity, MagnitudePruner, PolynomialDecay
 from .qpooling import QAveragePooling2D, QGlobalAveragePooling2D
 from .qrecurrent import (
     QGRU,

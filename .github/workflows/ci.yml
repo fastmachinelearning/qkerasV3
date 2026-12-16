@@ -135,9 +135,14 @@ jobs:
         run: ruff check --output-format=github --select E9,F63,F7,F82 .
       # Informational: the full rule set from pyproject.toml. Many findings are
       # inherited from upstream QKeras and are being cleaned up step by step.
+      # Written to the job summary as a count per rule, not as annotations, so
+      # they do not show up as errors on pull requests.
       - name: Ruff (full rule set, non-blocking)
-        continue-on-error: true
-        run: ruff check --output-format=github --exit-zero .
+        run: |
+          echo "### Ruff: remaining findings (non-blocking)" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          ruff check --exit-zero --statistics . | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
 
   # examples:
   #     runs-on: ubuntu-latest

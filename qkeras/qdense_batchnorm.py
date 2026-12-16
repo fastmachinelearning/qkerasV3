@@ -16,10 +16,10 @@
 """Fold batchnormalization with previous QDense layers."""
 
 import keras
-from keras.saving import register_keras_serializable
 import keras.ops.numpy as knp
 from keras import layers
 from keras import ops as Kops
+from keras.saving import register_keras_serializable
 
 from .ops_portable import bias_add_portable
 from .qlayers import QDense

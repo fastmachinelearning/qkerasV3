@@ -20,10 +20,10 @@ import os
 import tempfile
 
 import keras
-from keras.layers import Cropping2D
 import keras.ops.numpy as knp
 import numpy as np
 import pytest
+from keras.layers import Cropping2D
 from numpy.testing import assert_equal
 
 from qkeras import QSeparableConv2DTranspose, quantized_bits

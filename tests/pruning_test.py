@@ -3,9 +3,9 @@
 Run for each backend, e.g. ``KERAS_BACKEND=jax pytest tests/pruning_test.py``.
 """
 
+import keras
 import numpy as np
 import pytest
-import keras
 from keras import ops
 
 from qkeras import (
