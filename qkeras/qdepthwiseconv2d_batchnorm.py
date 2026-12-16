@@ -245,6 +245,10 @@ class QDepthwiseConv2DBatchnorm(QDepthwiseConv2D):
         axes = self.batchnorm.axis
         if isinstance(axes, int):
             axes = [axes]
+        # Keras 3 keeps the BN axis as given (default -1); normalize it, or the
+        # channel axis is not excluded and the batch moments are taken over all
+        # axes (one scalar mean/variance instead of one per channel).
+        axes = [a % ndims for a in axes]
 
         reduction_axes = [i for i in range(ndims) if i not in axes]
         keep_dims = len(axes) > 1
@@ -394,12 +398,12 @@ class QDepthwiseConv2DBatchnorm(QDepthwiseConv2D):
 
         return [folded_depthwise_kernel, folded_bias]
 
-    def save_own_variables(self, store):
-        super().save_own_variables(store)
-        # Stores the value of the variable upon saving
-        store["iteration"] = keras.ops.convert_to_numpy(self._iteration)
-
     def load_own_variables(self, store):
+        # Unlike Dense/Conv2D (which only save kernel and bias), the parent
+        # QDepthwiseConv2D uses the generic Layer saving, which already stores
+        # every own variable including `iteration`. Older versions also stored
+        # it under an extra "iteration" key, which made loading fail
+        # ("expected 3 variables, but received 4"); skip that key.
+        if "iteration" in store:
+            store = {k: store[k] for k in store.keys() if k != "iteration"}
         super().load_own_variables(store)
-        # Assigns the value of the variable upon loading
-        self._iteration.assign(store["iteration"])

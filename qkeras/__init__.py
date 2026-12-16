@@ -57,4 +57,11 @@ from .quantizers import *  # pylint: disable=wildcard-import
 from .registry import *  # pylint: disable=wildcard-import
 from .safe_eval import *  # pylint: disable=wildcard-import
 
+# The wildcard imports above re-export `keras.utils` under the name `utils`,
+# which shadows the qkeras.utils submodule (so `import qkeras.utils as u` and
+# `from qkeras import utils` returned keras.utils). Rebind it explicitly.
+import importlib as _importlib  # noqa: E402  pylint: disable=wrong-import-position
+
+utils = _importlib.import_module(".utils", __name__)
+
 __version__ = "1.2.1"

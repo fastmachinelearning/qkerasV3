@@ -16,6 +16,7 @@
 """Fold batchnormalization with previous QDense layers."""
 
 import keras
+from keras.saving import register_keras_serializable
 import keras.ops.numpy as knp
 from keras import layers
 from keras import ops as Kops
@@ -25,6 +26,7 @@ from .qlayers import QDense
 from .quantizers import *
 
 
+@register_keras_serializable(package="qkeras")
 class QDenseBatchnorm(QDense):
     """Implements a quantized Dense layer fused with Batchnorm."""
 
@@ -89,6 +91,13 @@ class QDenseBatchnorm(QDense):
               after enough training steps switch to moving_mean and moving_variance
               for kernel folding.
         """
+        # get_config() merges in the BatchNormalization config, which has keys
+        # this layer does not take; drop them so from_config() round-trips.
+        kwargs.pop("synchronized", None)
+        kwargs.pop("renorm", None)
+        kwargs.pop("renorm_clipping", None)
+        kwargs.pop("renorm_momentum", None)
+
         super(QDenseBatchnorm, self).__init__(
             units=units,
             activation=activation,
@@ -209,6 +218,10 @@ class QDenseBatchnorm(QDense):
         axes = self.batchnorm.axis
         if isinstance(axes, int):
             axes = [axes]
+        # Keras 3 keeps the BN axis as given (default -1); normalize it, or the
+        # channel axis is not excluded and the batch moments are taken over all
+        # axes (one scalar mean/variance instead of one per channel).
+        axes = [a % ndims for a in axes]
 
         reduction_axes = [i for i in range(ndims) if i not in axes]
         keep_dims = len(axes) > 1
