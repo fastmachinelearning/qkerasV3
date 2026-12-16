@@ -195,6 +195,28 @@ The last QActivation is advisable if you want to compare results later on.
 Please find more cases under the directory `tutorials`.
 
 
+## Exporting models (QONNX / LiteRT) and model zoo
+
+`qkeras.export` converts trained QKerasV3 models to
+
+* **QONNX**: ONNX with `Quant`/`BipolarQuant` nodes, for FINN, hls4ml and the QONNX tooling;
+* **LiteRT** (`.tflite`): a float32 graph that reproduces QKeras' rounding **bit-exactly**
+  (`mode="exact"`), or a full-integer model for mobile NPUs (`mode="int8"`, approximate).
+
+```python
+from qkeras.export import to_qonnx, to_litert, compare_litert, exactness_report
+
+to_qonnx(model, "model.onnx")                  # or preset="hls4ml" / "finn"
+tfl = to_litert(model, "model.tflite")          # needs KERAS_BACKEND=tensorflow
+print(compare_litert(model, tfl, x))           # fraction of bit-identical outputs
+print(exactness_report(model))                 # per-layer proof that the float MACs are exact
+```
+
+`qkeras.zoo` provides quantized mobile/edge networks (the MLPerf Tiny models,
+MobileNetV2, a Conv1D activity-recognition net, ...): `zoo.get("kws_ds_cnn", w_bits=4, a_bits=4)`.
+Install the extras with `pip install "qkeras-v3[export]"`; see the
+[export docs](https://qkerasv3.readthedocs.io/en/latest/export.html).
+
 ## QTools
 The purpose of QTools is to assist hardware implementation of the quantized
 model and model energy consumption estimation. QTools has two functions: data

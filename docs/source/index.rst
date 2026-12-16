@@ -249,6 +249,8 @@ The following matrix tracks multi-backend framework support for quantization act
    range_analysis
    tutorials
    pruning
+   export
+   zoo
 
 .. toctree::
    :maxdepth: 2

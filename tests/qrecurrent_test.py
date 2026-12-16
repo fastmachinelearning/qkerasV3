@@ -179,3 +179,16 @@ def test_dropout_training_call_does_not_crash():
     y = layer(x, training=True)
 
     assert tuple(y.shape) == (2, 5, 4)
+
+
+def test_get_quantizer_resolves_qkeras_functions_from_config():
+    """Keras 3 ignores `module_objects`; qkeras functions must still resolve."""
+    from keras.saving import serialize_keras_object
+
+    from qkeras import quantizers
+
+    config = serialize_keras_object(quantizers.hard_sigmoid)
+    assert quantizers.get_quantizer(config) is quantizers.hard_sigmoid
+    # Keras' own (different) hard_sigmoid must not be replaced by the qkeras one.
+    keras_config = serialize_keras_object(keras.activations.hard_sigmoid)
+    assert quantizers.get_quantizer(keras_config) is not quantizers.hard_sigmoid

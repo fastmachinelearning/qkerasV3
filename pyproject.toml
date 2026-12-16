@@ -41,6 +41,19 @@ classifiers = [
     "Operating System :: OS Independent",
 ]
 
+[project.optional-dependencies]
+# qkeras.export: QONNX / LiteRT exporters.
+# onnx>=1.21 writes IR v14, which onnxruntime<=1.29 (used by qonnx) cannot load.
+export = [
+    "onnx>=1.15,<1.21",
+    "onnxruntime",
+    "qonnx",
+    "ai-edge-litert",
+]
+
+[project.scripts]
+qkeras-export = "qkeras.export.__main__:main"
+
 [project.urls]
 Homepage = "https://qkerasv3.readthedocs.io/en/latest/index.html"
 Repository = "https://github.com/fastmachinelearning/qkerasV3"
