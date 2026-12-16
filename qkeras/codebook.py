@@ -212,7 +212,7 @@ def two_tier_embedding_compression(embeddings, bits, quantizer=None):
         block_sizes[block_label] = block.shape[0]
         for i in indices:
             preds = km2.predict(embeddings[i, :].reshape(-1, 1))
-            index_table[indices, :] = preds
+            index_table[i, :] = preds
             quantized_embeddings[i, :] = km2.cluster_centers_[preds].flatten()
     print("block_sizes:", block_sizes)
     return index_table, cluster_index_table, codebook_table, quantized_embeddings

@@ -1474,12 +1474,16 @@ def quantized_model_dump(model, x_test, output_dir=None, layers_to_dump=[]):
     # Gather the tensor outputs from specified layers at layers_to_dump.
     model_debug = Model(inputs=model.inputs, outputs=outputs)
     y_pred = model_debug.predict(x_test)
+    # Keras 3 returns a bare array (not a list) for a single output; without
+    # this, zip() below iterates over the batch and dumps only sample 0.
+    if not isinstance(y_pred, (list, tuple)):
+        y_pred = [y_pred]
 
     # Dumps tensors to files.
     for name, tensor_data in zip(y_names, y_pred):
         filename = os.path.join(output_dir, name + ".bin")
         print("writing the layer output tensor to ", filename)
-        with open(filename, "w") as fid:
+        with open(filename, "wb") as fid:
             tensor_data.astype("float32").tofile(fid)
 
 

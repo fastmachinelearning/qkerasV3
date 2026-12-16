@@ -695,7 +695,12 @@ class QGRUCell(layers.GRUCell):
             else:
                 matrix_inner = _dot(h_i, quantized_recurrent[:, : 2 * self.units])
 
-            recurrent_z, recurrent_r, recurrent_h = ops.split(matrix_inner, 3, axis=-1)
+            # With reset_after=False, matrix_inner only holds the z and r parts
+            # (2 * units); the h part is computed below from r * h. Splitting at
+            # indices also yields an empty h slice in that case, like Keras does.
+            recurrent_z, recurrent_r, recurrent_h = ops.split(
+                matrix_inner, [self.units, 2 * self.units], axis=-1
+            )
 
             z = self.recurrent_activation(x_z + recurrent_z)
             r = self.recurrent_activation(x_r + recurrent_r)
