@@ -26,6 +26,7 @@ import time
 import warnings
 
 import keras.ops.numpy as knp
+import numpy as np
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
 
 from .compress import Compressor
@@ -124,7 +125,7 @@ def mp_rf_optimizer_func(fn_tuple):
             n_jobs=1,
         )
 
-    if sample_size and train.shape[0] >= 10  # noqa: PLR2004000:
+    if sample_size and train.shape[0] >= 10000:  # noqa: PLR2004
         sample_size = int(sample_size)
 
         idx = np.random.choice(train.shape[0], train.shape[0], replace=False)

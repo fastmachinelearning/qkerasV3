@@ -117,20 +117,27 @@ jobs:
         with:
           GITHUB_TOKEN: ${{ github.token }}
 
-  # lint:
-  #   runs-on: ubuntu-latest
-  #   steps:
-  #     - uses: actions/checkout@v4
-  #     - name: Set up Python 3.11
-  #       uses: actions/setup-python@v5
-  #       with:
-  #         python-version: "3.11"
-  #     - name: Install dependencies
-  #       run: |
-  #         python -m pip install --upgrade pip
-  #         pip install ruff
-  #     - name: Run Ruffl
-  #       run: ruff check --output-format=github .
+  lint:
+    name: Lint (ruff)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install ruff
+        run: |
+          python -m pip install --upgrade pip
+          pip install ruff
+      # Blocking: syntax errors and undefined names (these are real bugs).
+      - name: Ruff (errors)
+        run: ruff check --output-format=github --select E9,F63,F7,F82 .
+      # Informational: the full rule set from pyproject.toml. Many findings are
+      # inherited from upstream QKeras and are being cleaned up step by step.
+      - name: Ruff (full rule set, non-blocking)
+        continue-on-error: true
+        run: ruff check --output-format=github --exit-zero .
 
   # examples:
   #     runs-on: ubuntu-latest

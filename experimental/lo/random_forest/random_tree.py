@@ -17,6 +17,7 @@
 
 
 import keras.ops.numpy as knp
+import numpy as np
 
 
 class RandomTree:

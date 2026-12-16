@@ -24,6 +24,7 @@ import io
 
 import keras.ops.numpy as knp
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 from scipy.optimize import curve_fit
 

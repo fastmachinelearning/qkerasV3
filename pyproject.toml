@@ -18,25 +18,31 @@ maintainers = [
     { name = "Niklas Firle", email = "nfirle@students.uni-mainz.de" },
     { name = "Mattia Cerrato", email = "mcerrato@uni-mainz.de" },
 ]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "numpy",
     "scipy",
-    "pyparser",
-    "setuptools",
     "networkx",
     "scikit-learn",
-    "keras",
+    "keras>=3",
     "tqdm",
-    "ruff",
     "pyparsing",
     "tensorflow",
-    #"torch",
-    #"jax"
 ]
+
+[project.optional-dependencies]
+jax = ["jax"]
+torch = ["torch"]
+dev = ["pytest", "pytest-cov", "ruff", "hls4ml"]
 
 classifiers = [
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "License :: OSI Approved :: Apache Software License",
     "Operating System :: OS Independent",
 ]
@@ -44,7 +50,9 @@ classifiers = [
 [project.urls]
 Homepage = "https://qkerasv3.readthedocs.io/en/latest/index.html"
 Repository = "https://github.com/fastmachinelearning/qkerasV3"
-Issues = "https://github.com/fastmachinelearning/qkerasV3"
+Issues = "https://github.com/fastmachinelearning/qkerasV3/issues"
+Documentation = "https://qkerasv3.readthedocs.io"
+Changelog = "https://github.com/fastmachinelearning/qkerasV3/blob/main/CHANGELOG"
 
 [tool.setuptools]
 packages = { find = { where = ["."] } }
@@ -56,6 +64,11 @@ testpaths = [
 ]
 
 [tool.ruff]
+line-length = 88
+indent-width = 4
+target-version = "py311"
+
+[tool.ruff.lint]
 select = [
     "F",   # Pyflakes
     "E",   # pycodestyle (errors)
@@ -65,9 +78,6 @@ select = [
     "PL",  # Pylint
 ]
 ignore = []
-line-length = 88
-indent-width = 4
-target-version = "py310"
 
 [tool.coverage.run]
 source = ["qkeras"]

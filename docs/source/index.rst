@@ -18,7 +18,7 @@ QKerasV3 is a `Keras 3 <https://keras.io/>`_ compatible continuation of `QKeras 
       export KERAS_BACKEND=tensorflow/jax/torch
 
    Pruning is supported natively (see :doc:`pruning`); ``tensorflow-model-optimization``
-   is no longer required. AutoQKeras is not working in the current version.
+   is no longer required. AutoQKeras from the original QKeras is not included in QKerasV3.
 
 QKerasV3 Layer Backend Support Matrix
 =====================================
@@ -68,7 +68,7 @@ The following matrix tracks multi-backend framework support for quantization-awa
      - ✅ 
      - ✅ 
      - ✅ 
-     - MobileNet-specific; explicitly quantizes activation values immediately after the depthwise step. TODO: needs a test.
+     - MobileNet-specific; explicitly quantizes activation values immediately after the depthwise step.
    * - ``QConv1DTranspose``
      - ✅ 
      - ✅ 
@@ -103,7 +103,7 @@ The following matrix tracks multi-backend framework support for quantization-awa
      - ✅ 
      - ⚠️
      - ⚠️
-     - Multi-frequency feature extraction relies on complex tensor splitting and slicing across backends. TODO: needs a test.
+     - Multi-frequency feature extraction relies on complex tensor splitting and slicing across backends.
    * - ``QSimpleRNN`` / ``QSimpleRNNCell``
      - ✅ 
      - ✅ 

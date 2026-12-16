@@ -19,6 +19,7 @@
 import os
 
 import keras.ops.numpy as knp
+import numpy as np
 
 DEBUG = int(os.environ.get("DEBUG", 0))
 PRINT_DEBUG = int(os.environ.get("PRINT_DEBUG", 0))

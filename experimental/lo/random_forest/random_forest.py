@@ -18,6 +18,7 @@
 import pickle
 
 import keras.ops.numpy as knp
+import numpy as np
 
 from .random_tree import RandomTree
 

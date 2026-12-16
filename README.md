@@ -9,40 +9,34 @@
 
 ## Installation
 
-```python
+```bash
 pip install qkeras-v3
 ```
 
 ## Introduction
 
-QKeras is a quantization extension to Keras that provides drop-in
-replacement for some of the Keras layers, especially the ones that
-creates parameters and activation layers, and perform arithmetic
-operations, so that we can quickly create a deep quantized version of
-Keras network.
+QKerasV3 is a library for quantization-aware training (QAT) on
+[Keras 3](https://keras.io). It provides quantized drop-in replacements
+for Keras layers (`QDense`, `QConv2D`, `QLSTM`, ...) and a set of
+quantizers (fixed-point, binary, ternary, stochastic, power-of-two), so
+that a Keras model can be trained directly at the low numerical
+precision it will use on hardware. Models train on the TensorFlow, JAX
+or PyTorch backend and can be converted to FPGA/ASIC firmware with
+[hls4ml](https://github.com/fastmachinelearning/hls4ml).
 
-According to Tensorflow documentation, Keras is a high-level API to
-build and train deep learning models. It's used for fast prototyping,
-advanced research, and production, with three key advantages:
+QKerasV3 continues [QKeras](https://github.com/google/qkeras), which
+only supports Keras 2 (`tf.keras`). It keeps the QKeras API and the
+`qkeras` import namespace, so existing models and scripts keep working.
+In addition it adds native magnitude pruning (`qkeras.pruning`) and
+range analysis for fixed-point bit-widths (`qkeras.range_analysis`).
+Select the backend before importing:
 
-- User friendly
+```bash
+export KERAS_BACKEND=tensorflow   # or jax, torch
+```
 
-Keras has a simple, consistent interface optimized for common use
-cases. It provides clear and actionable feedback for user errors.
-
-- Modular and composable
-
-Keras models are made by connecting configurable building blocks
-together, with few restrictions.
-
-- Easy to extend
-
-Write custom building blocks to express new ideas for research. Create
-new layers, loss functions, and develop state-of-the-art models.
-
-QKeras is being designed to extend the functionality of Keras using
-Keras' design principle, i.e. being user friendly, modular and
-extensible, adding to it being "minimally intrusive" of Keras native
+QKerasV3 follows the Keras design principles (user friendly, modular
+and extensible) and aims to be minimally intrusive of Keras native
 functionality.
 
 In order to successfully quantize a model, users need to replace
@@ -62,14 +56,14 @@ The following matrix tracks multi-backend framework support for quantization-awa
 | `QDepthwiseConv2D` | ✅ | ✅ | ✅ | |
 | `QSeparableConv1D` | ✅ | ✅ | ✅ | |
 | `QSeparableConv2D` | ✅ | ✅ | ✅ | |
-| `QMobileNetSeparableConv2D` | ✅ | ✅ | ✅ | MobileNet-specific; explicitly quantizes activation values immediately after the depthwise step. TODO: needs a test. |
+| `QMobileNetSeparableConv2D` | ✅ | ✅ | ✅ | MobileNet-specific; explicitly quantizes activation values immediately after the depthwise step. |
 | `QConv1DTranspose` | ✅ | ✅ | ✅ | |
 | `QConv2DTranspose` | ✅ | ✅ | ✅ | |
 | `QActivation` | ✅ | ✅ | ✅ | |
 | `QAdaptiveActivation` | ✅ | ✅ | ✅ | |
 | `QAveragePooling2D` | ✅ | ✅ | ⚠️ | Combines `AveragePooling2D` with a `QActivation` layer. PyTorch lacks native asymmetric padding (`padding="same"`) for all shapes. |
 | `QBatchNormalization` / `QConv2DBatchnorm` | ⚠️ | ⚠️ | ⚠️ | **Experimental Stage:** Stochastic activation functions often offset its regularization needs. JAX/Torch rely on Keras 3 epoch variable updates. |
-| `QOctaveConv2D` | ✅ | ⚠️ | ⚠️ | Multi-frequency feature extraction relies on complex tensor splitting and slicing across backends.  TODO: needs a test. |
+| `QOctaveConv2D` | ✅ | ⚠️ | ⚠️ | Multi-frequency feature extraction relies on complex tensor splitting and slicing across backends. |
 | `QSimpleRNN` / `QSimpleRNNCell` | ✅ | ✅ | ✅ | |
 | `QLSTM` / `QLSTMCell` | ✅ | ✅ | ✅ | |
 | `QGRU` / `QGRUCell` | ✅ | ✅ | ✅ | |
@@ -256,12 +250,35 @@ The following features exist in core Keras 3 but currently do not have a quantiz
 * **`exponential(x)` (Activation)**
 * **`silu(x)` (Activation)**
 
+## Running the tests
+
+```bash
+pip install -r requirements.txt
+pip install -e .
+KERAS_BACKEND=tensorflow pytest tests/   # or jax, torch
+```
+
+CI runs the full test suite on all three backends with Python 3.11 to 3.14,
+including tests that compile QKerasV3 models with hls4ml.
+
 ## Linting
-We use Ruff or linting (Pyflakes, pycodestyle, pyupgrade, isort, Pylint rules). The config lives in `pyproject.toml`, so you can run it from the project root:
+We use Ruff for linting (Pyflakes, pycodestyle, pyupgrade, isort, Pylint rules). The config lives in `pyproject.toml`, so you can run it from the project root:
 
 ```bash
 ruff check --fix .
 ```
+
+## Contributing and support
+
+Questions, bug reports and feature requests are welcome in the
+[issue tracker](https://github.com/fastmachinelearning/qkerasV3/issues).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to contribute and how the
+project is maintained.
+
+## Experimental code
+
+The `experimental/` directory contains code inherited from QKeras that
+is not part of the `qkeras-v3` package, is not tested and is not supported.
 
 ## Related Work
 

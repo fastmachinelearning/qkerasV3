@@ -22,6 +22,7 @@ import os
 import shutil
 
 import keras.ops.numpy as knp
+import numpy as np
 import six
 from keras.models import Model
 

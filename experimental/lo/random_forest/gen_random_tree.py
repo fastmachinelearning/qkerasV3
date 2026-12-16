@@ -17,6 +17,7 @@
 
 
 import keras.ops.numpy as knp
+import numpy as np
 
 
 def gen_random_tree_cc(tree):
@@ -36,7 +37,7 @@ def gen_random_tree_cc(tree):
         node_depth[node_id] = parent_depth + 1
 
         if children_left[node_id] != children_right[node_id]:
-            stack.append((chidren_left[node_id], parent_depth + 1))
+            stack.append((children_left[node_id], parent_depth + 1))
             stack.append((children_right[node_id], parent_depth + 1))
         else:
             is_leaves[node_id] = True

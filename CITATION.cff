@@ -1,0 +1,35 @@
+cff-version: 1.2.0
+message: "If you use QKerasV3, please cite it as below."
+title: "QKerasV3: Quantized Deep Learning for Keras 3"
+type: software
+authors:
+  - family-names: "Köppel"
+    given-names: "Marius Snella"
+    affiliation: "ETH Zurich"
+  - family-names: "Firle"
+    given-names: "Niklas"
+    affiliation: "Johannes Gutenberg University Mainz"
+  - family-names: "Cerrato"
+    given-names: "Mattia"
+    affiliation: "Johannes Gutenberg University Mainz"
+version: "1.3.0"
+date-released: "2026-12-03"
+license: Apache-2.0
+repository-code: "https://github.com/fastmachinelearning/qkerasV3"
+url: "https://qkerasv3.readthedocs.io"
+keywords:
+  - quantization
+  - quantization-aware training
+  - Keras
+  - FPGA
+  - hls4ml
+references:
+  - type: article
+    title: "Automatic heterogeneous quantization of deep neural networks for low-latency inference on the edge for particle detectors"
+    authors:
+      - family-names: "Coelho"
+        given-names: "Claudionor N."
+      - name: "and others"
+    journal: "Nature Machine Intelligence"
+    year: 2021
+    doi: "10.1038/s42256-021-00356-5"
