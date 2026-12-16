@@ -186,12 +186,15 @@ class QBatchNormalization(layers.BatchNormalization):
         input_shape = inputs.shape
         ndims = len(input_shape)
         axis = self.axis if isinstance(self.axis, (list, tuple)) else [self.axis]
+        # Keras 3 keeps the axis as given (e.g. -1); normalize it, otherwise the
+        # feature axis is not excluded and the moments are taken over all axes.
+        axis = [a % ndims for a in axis]
         reduction_axes = [i for i in range(ndims) if i not in axis]
 
         # Broadcasting only necessary for single-axis batch norm where the axis is
         # not the last dimension
         broadcast_shape = [1] * ndims
-        broadcast_shape[axis[0]] = input_shape[axis[0]]
+        broadcast_shape[axis[0]] = int(input_shape[axis[0]])
 
         def _broadcast(v):
             if (
@@ -199,7 +202,7 @@ class QBatchNormalization(layers.BatchNormalization):
                 and len(v.shape) != ndims
                 and reduction_axes != list(range(ndims - 1))
             ):
-                return keras.ops.broadcast_to(v, broadcast_shape)
+                return keras.ops.reshape(v, broadcast_shape)
             return v
 
         scale, offset = _broadcast(quantized_gamma), _broadcast(quantized_beta)

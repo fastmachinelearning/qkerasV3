@@ -28,6 +28,7 @@
 from collections import defaultdict
 
 import keras.ops.numpy as knp
+import numpy as np
 from absl import logging
 from keras import Model, layers
 
@@ -219,7 +220,7 @@ def analyze_accumulator_from_sample(
     x_dict = {}
 
     for name, value in zip(layer_names, values):
-        x_dict[name] = (knp.amin(value), knp.amax(value))
+        x_dict[name] = (float(np.min(value)), float(np.max(value)))
 
     return analyze_accumulator(model, x_dict, verbose)
 

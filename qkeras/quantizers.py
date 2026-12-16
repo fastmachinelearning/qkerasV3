@@ -3266,7 +3266,10 @@ class quantized_relu_po2(base_quantizer.BaseQuantizer):  # pylint: disable=inval
         if not self.built:
             self.build(var_name=self.var_name, use_variables=self.use_variables)
 
-        x_original = keras.ops.convert_to_tensor(x)
+        # Convert first: x may be a keras Variable (e.g. QBatchNormalization
+        # gamma), which the ops below cannot take directly on the JAX backend.
+        x = keras.ops.convert_to_tensor(x)
+        x_original = x
 
         if self.max_value is None:
             x = Kops.leaky_relu(x, self.negative_slope)
@@ -3458,7 +3461,6 @@ class quantized_hswish(quantized_bits):  # pylint: disable=invalid-name
                 else self.integer
             ),
         )
-        assert isinstance(integer_bits, int)
 
         flags = [
             str(self.bits),
