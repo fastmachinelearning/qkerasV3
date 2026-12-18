@@ -11,14 +11,13 @@ tags:
   - high-energy physics
 authors:
   - name: Marius Snella Köppel
-    orcid: 0000-0000-0000-0000 # TODO
+    orcid: 0000-0001-5551-0364
     corresponding: true
     affiliation: 1
   - name: Niklas Firle
-    orcid: 0000-0000-0000-0000 # TODO
     affiliation: 2
   - name: Mattia Cerrato
-    orcid: 0000-0000-0000-0000 # TODO
+    orcid: 0000-0001-7736-0547
     affiliation: 2
 affiliations:
   - name: ETH Zurich, Switzerland
@@ -35,7 +34,7 @@ bibliography: paper.bib
 
 Neural networks that run inside scientific instruments, for example in the
 trigger systems of particle-physics experiments, must produce a decision within
-microseconds while fitting into the limited logic of a field-programmable gate
+microseconds to nanoseconds while fitting into the limited logic of a field-programmable gate
 array (FPGA). A common way to meet these constraints is to represent weights and
 activations with very few bits. If the network is trained with full-precision
 numbers and rounded afterwards, accuracy often collapses below about eight bits.
@@ -108,7 +107,7 @@ conversion code is written against its API. We chose to continue it instead of
 contributing to one of the projects above because of this user base, because
 its fixed-point semantics (`quantized_bits(bits, integer, ...)`) map one-to-one
 onto the `ap_fixed` types used by hls4ml, and because none of the alternatives
-offers that API on Keras 3. Contributing the port upstream was not possible:
+offers the full API of Keras 3. Contributing the port upstream was not possible:
 the original repository stopped receiving updates after June 2025. The work
 was therefore carried out as an independently maintained hard fork under the
 FastML organization, with attribution to the original authors.
@@ -215,9 +214,8 @@ simulator, which is bit-exact with the Verilog RTL.
 
 # AI usage disclosure
 
-Claude Opus 5.5 (Anthropic) was used in December 2026 to draft the text of this
-paper from the repository contents and author-provided material. All authors
-reviewed, edited and verified the text and the references.
+Claude Opus 5.5 (Anthropic) was used in December 2026 to improve the text of this
+paper. All authors reviewed, edited and verified the text and the references.
 <!-- TODO: state whether and how AI tools (name, version) were used for code,
 tests or documentation in the repository, and confirm that the authors
 reviewed and validated that output and made the core design decisions. If no
