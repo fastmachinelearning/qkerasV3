@@ -15,10 +15,16 @@
 # ==============================================================================
 """Exports qkeras modules to quantizer package."""
 
-# set default backend
-import os
+# Select the Keras backend before keras is imported anywhere below: no
+# framework is a hard dependency, and TensorFlow (maintenance mode) warns.
+from ._backend import (
+    NoBackendWarning,
+    TensorFlowMaintenanceWarning,
+    installed_backends,
+    select_backend,
+)
 
-os.environ.setdefault("KERAS_BACKEND", "tensorflow")
+select_backend()
 
 # We use wildcard import for convenience at this moment, which will be later
 # refactored and removed.

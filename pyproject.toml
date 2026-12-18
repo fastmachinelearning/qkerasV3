@@ -27,7 +27,6 @@ dependencies = [
     "keras>=3",
     "tqdm",
     "pyparsing",
-    "tensorflow",
 ]
 
 classifiers = [
@@ -43,6 +42,8 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
+# No framework is installed by default: pick a Keras backend.
+tensorflow = ["tensorflow"]
 jax = ["jax"]
 torch = ["torch"]
 dev = ["pytest", "pytest-cov", "ruff", "hls4ml"]
@@ -87,8 +88,9 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-# __init__.py re-exports the public API.
-"__init__.py" = ["F401", "F403"]
+# __init__.py re-exports the public API and must select the Keras backend
+# before any submodule imports keras.
+"__init__.py" = ["F401", "F403", "E402"]
 # Tests use `from qkeras import *` like user code.
 "tests/*" = ["F403", "F405"]
 
