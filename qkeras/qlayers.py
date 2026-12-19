@@ -125,7 +125,9 @@ class QInitializer(initializers.Initializer):
             self.initializer.scale *= max(scale, 1)
             x = self.initializer(shape, dtype)
 
-        return knp.clip(x, -self.quantizer.max(), self.quantizer.max())
+        # float(): quantizer.max() can be a Python int beyond int64 (e.g. quantized_po2), which JAX rejects
+        max_value = float(self.quantizer.max())
+        return knp.clip(x, -max_value, max_value)
 
     def get_config(self):
         return {
