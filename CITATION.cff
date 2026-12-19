@@ -3,8 +3,8 @@ message: "If you use QKerasV3, please cite it as below."
 title: "QKerasV3: Quantized Deep Learning for Keras 3"
 type: software
 authors:
-  - family-names: "Köppel"
-    given-names: "Marius Snella"
+  - family-names: "Snella Köppel"
+    given-names: "Marius"
     affiliation: "ETH Zurich"
   - family-names: "Firle"
     given-names: "Niklas"
