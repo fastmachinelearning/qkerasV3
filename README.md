@@ -10,8 +10,16 @@
 ## Installation
 
 ```bash
-pip install qkeras-v3
+pip install qkeras-v3[jax]          # or [torch], [tensorflow]
 ```
+
+QKerasV3 does not install a deep-learning framework itself. Install
+JAX, PyTorch or TensorFlow (directly or via the extras above). If none
+is installed, `import qkeras` issues a `NoBackendWarning` and stops
+with an `ImportError` that says what to install. TensorFlow is in maintenance mode since
+release 2.22, so using it as backend issues a
+`TensorFlowMaintenanceWarning`; JAX or PyTorch are recommended for new
+projects.
 
 ## Introduction
 
@@ -32,8 +40,12 @@ range analysis for fixed-point bit-widths (`qkeras.range_analysis`).
 Select the backend before importing:
 
 ```bash
-export KERAS_BACKEND=tensorflow   # or jax, torch
+export KERAS_BACKEND=jax   # or torch, tensorflow
 ```
+
+Without `KERAS_BACKEND` (or a `backend` entry in `~/.keras/keras.json`),
+QKerasV3 uses the first installed framework of TensorFlow, JAX and
+PyTorch.
 
 QKerasV3 follows the Keras design principles (user friendly, modular
 and extensible) and aims to be minimally intrusive of Keras native
