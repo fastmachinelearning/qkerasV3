@@ -10,7 +10,7 @@ QKerasV3 is a `Keras 3 <https://keras.io/>`_ compatible continuation of `QKeras 
 
 .. important::
 
-   QKerasV3 supports **TensorFlow**, **JAX** and **PyTorch** as backend (default is **TensorFlow**).
+   QKerasV3 supports **TensorFlow**, **JAX** and **PyTorch** as backend (default is **JAX**).
    Set the backend before importing:
 
    .. code-block:: bash
@@ -18,7 +18,8 @@ QKerasV3 is a `Keras 3 <https://keras.io/>`_ compatible continuation of `QKeras 
       export KERAS_BACKEND=tensorflow/jax/torch
 
    Pruning is supported natively (see :doc:`pruning`); ``tensorflow-model-optimization``
-   is no longer required. AutoQKeras from the original QKeras is not included in QKerasV3.
+   is no longer required. AutoQKeras from the original QKeras is not included in QKerasV3;
+   use `qlearn <https://github.com/makoeppel/qlearn>`_ instead (see :doc:`automatic_quantization`).
 
 QKerasV3 Layer Backend Support Matrix
 =====================================
@@ -247,6 +248,7 @@ The following matrix tracks multi-backend framework support for quantization act
    :caption: Guides
 
    range_analysis
+   automatic_quantization
    tutorials
    pruning
 

@@ -201,6 +201,27 @@ The last QActivation is advisable if you want to compare results later on.
 Please find more cases under the directory `tutorials`.
 
 
+## Automatic quantization (formerly AutoQKeras)
+
+AutoQKeras from the original QKeras is not part of QKerasV3. To search the
+per-layer quantization and layer widths of a model automatically, use
+[qlearn](https://github.com/makoeppel/qlearn). It rebuilds your Keras model
+with QKerasV3 quantizers, trains each candidate with quantization-aware
+training, estimates its FPGA resources and returns the Pareto front of
+accuracy against resources, ready for hls4ml:
+
+```python
+import qlearn
+
+res = qlearn.autoquantize(model, X_train, y_train, flavors=("qkeras",),
+                          input_type="ap_fixed<10,3>", n_trials=60)
+best = res.best().model      # best.model_ is the trained QKerasV3 model
+best.export("hls4ml", "hls4ml_prj/")
+```
+
+See [Automatic quantization](https://qkerasv3.readthedocs.io/en/latest/automatic_quantization.html)
+for the migration from AutoQKeras and the current limitations.
+
 ## QTools
 The purpose of QTools is to assist hardware implementation of the quantized
 model and model energy consumption estimation. QTools has two functions: data
